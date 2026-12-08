@@ -58,13 +58,14 @@ jobs:
             exit 1
           fi
 
-      # Authoritative timing guard. After a merge, CI Pipeline (support-DB refresh) and Docs
-      # (API-doc refresh) push `chore:` commits to the release branch. A tag created before
-      # those land would build a wheel with a stale oscal_support.zip. This refuses such a
+      # Authoritative timing guard. After a merge, CI Pipeline (support-DB refresh) pushes a
+      # `chore:` commit to the release branch. A tag created before it lands would build a
+      # wheel with a stale oscal_support.zip. Only the support zip is guarded: it is the only
+      # refreshed asset the wheel ships (API docs are a separate Pages concern). This refuses such a
       # tag regardless of how it was created (scripts/release.sh, a manual `git tag`, or
-      # release.sh --force), so a stale release can never be built. It first waits for those
-      # workflows to finish on the branch (closing the race where they are still committing),
-      # then fails if the branch has newer asset-refresh commits than the tagged commit.
+      # release.sh --force), so a stale release can never be built. It first waits for CI
+      # Pipeline to finish on the branch (closing the race where it is still committing),
+      # then fails if the branch has a newer support-zip commit than the tagged commit.
       - name: Guard against a stale tag (assets not yet refreshed on the branch)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,20 +78,20 @@ jobs:
           while :; do
             active=$(gh run list --branch "$RELEASE_BRANCH" --limit 40 \
                        --json status,workflowName \
-                       --jq '[.[] | select(.workflowName=="CI Pipeline" or .workflowName=="Docs")
+                       --jq '[.[] | select(.workflowName=="CI Pipeline")
                                   | select(.status=="queued" or .status=="in_progress"
                                            or .status=="requested" or .status=="waiting")] | length')
             [ "$active" -eq 0 ] && break
             if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::Asset-refresh workflows (CI Pipeline/Docs) still running on $RELEASE_BRANCH after 20m; refusing to build a possibly-stale release."
+              echo "::error::CI Pipeline still running on $RELEASE_BRANCH after 20m; refusing to build a possibly-stale release."
               exit 1
             fi
-            echo "Waiting for CI Pipeline/Docs to finish on $RELEASE_BRANCH ($active active)..."
+            echo "Waiting for CI Pipeline to finish on $RELEASE_BRANCH ($active active)..."
             sleep 15
           done
           # 2) Fail if the branch has asset-refresh commits newer than the tagged commit.
           git fetch --no-tags origin "$RELEASE_BRANCH"
-          PATHS="oscal/data/oscal_support.zip docs/api.html docs/api-llm.html"
+          PATHS="oscal/data/oscal_support.zip"
           newer=$(git rev-list "${BASE}..origin/${RELEASE_BRANCH}" -- $PATHS || true)
           if [ -n "$newer" ]; then
             echo "::error::Tag ${RELEASE_TAG} predates the post-merge asset refresh on ${RELEASE_BRANCH}. Newer asset commits:"

@@ -14,6 +14,11 @@ name: Publish to PyPI
 # IMPORTANT: PyPI trusted publishing is scoped to the workflow filename. Update the PyPI
 # project's trusted publisher to reference THIS file (pypi.yml) and the `pypi` environment,
 # or OIDC publishing will be rejected.
+#
+# Downstream: after a successful upload this also sends a trigger-only `oscal-released`
+# repository_dispatch to brian-ruf/oscal-class-mcp, which builds/publishes the matching
+# oscal-mcp release. Non-blocking: a failed dispatch only warns. Requires the repo secret
+# MCP_DISPATCH_TOKEN (fine-grained PAT, Contents: read+write on oscal-class-mcp only).
 on:
   workflow_dispatch:
     inputs:
@@ -49,3 +54,25 @@ jobs:
         with:
           packages-dir: dist
           skip-existing: true
+
+      # Trigger-only hand-off to the MCP server's release (see header). Runs only after the
+      # reviewer-approved upload above succeeded; never fails this workflow. Re-runs are safe:
+      # the MCP side ignores a version it has already released.
+      - name: Trigger the oscal-mcp release (non-blocking)
+        if: success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.MCP_DISPATCH_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          VERSION="${TAG#v}"
+          MANUAL="gh workflow run publish.yml -R brian-ruf/oscal-class-mcp -f oscal_version=${VERSION}"
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::MCP_DISPATCH_TOKEN is not set; oscal-mcp release not triggered. Run it by hand: ${MANUAL}"
+            exit 0
+          fi
+          gh api repos/brian-ruf/oscal-class-mcp/dispatches \
+            -f event_type=oscal-released \
+            -f "client_payload[version]=${VERSION}" \
+          && echo "Triggered oscal-mcp release for oscal ${VERSION}." \
+          || echo "::warning::Could not trigger the oscal-mcp release; run it by hand: ${MANUAL}"

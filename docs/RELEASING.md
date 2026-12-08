@@ -66,8 +66,9 @@ support database**. Two layers prevent this:
 - **Client-side** — `release.{sh,cmd}` poll until no `CI Pipeline` or `Docs` run is active on
   `main` and its `HEAD` is stable, then tag that settled commit. (Needs `gh`; `--force`
   overrides it for emergencies, leaving only the server-side guard.)
-- **Server-side** — `publish.yml`'s `build` job waits for those workflows to finish, then
-  **refuses to build** if `main` has asset-refresh commits newer than the tagged commit. This
+- **Server-side** — `publish.yml`'s `build` job waits for `CI Pipeline` to finish, then
+  **refuses to build** if `main` has an `oscal_support.zip` commit newer than the tagged
+  commit (API-doc refreshes don't gate a release — the docs aren't in the wheel). This
   backstops *every* path — the script, a manual `git tag`, or `--force`. If it fires: delete
   the tag, let `main` settle, and re-tag (the script does this automatically).
 
@@ -115,6 +116,20 @@ the real approval gate, and a job-level `if` restricts runs to the repository ow
 > **Note:** PyPI trusted publishing is scoped to the workflow **filename**. The PyPI
 > project's trusted publisher must reference `pypi.yml` and the `pypi` environment, or OIDC
 > publishing is rejected.
+
+After a successful upload, `pypi.yml` sends one `oscal-released` `repository_dispatch`
+(`client_payload.version` = `X.Y.Z`) to `brian-ruf/oscal-class-mcp`, which builds and
+publishes the matching `oscal-mcp X.Y.Z.N` against `oscal==X.Y.Z`. This is **trigger-only and
+non-blocking**: it runs only after an approved, successful publish, never fails the library
+release (it just warns), and re-running is safe (the MCP side ignores versions it has already
+released). It needs the repo secret **`MCP_DISPATCH_TOKEN`** — a fine-grained PAT (or GitHub
+App token) with *Contents: read and write* on `oscal-class-mcp` only; the built-in
+`GITHUB_TOKEN` cannot dispatch to another repo. If it warns, trigger the MCP release by hand:
+`gh workflow run publish.yml -R brian-ruf/oscal-class-mcp -f oscal_version=X.Y.Z`.
+
+Keep release tags in the `vX.Y.Z` form: the MCP release checks out this repo at that tag to
+fetch the library docs it bundles, so tell the MCP side when a bundled doc is added, renamed
+or removed.
 
 ## If the tag and `_version.py` disagree
 
