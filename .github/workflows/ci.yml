@@ -108,17 +108,60 @@ jobs:
             oscal-*.cdx.json
             THIRD-PARTY-LICENSES.md
 
+  # Decides whether the expensive support-data job needs to run for this push to main.
+  # Rebuilding the database (update_support --all re-fetches/parses every OSCAL release) and
+  # re-running the suite is ~30 min; a push that only bumps oscal/_version.py (or touches
+  # docs/markdown) cannot change the support database or the test outcome, so it is skipped.
+  # Uses the compare API (no checkout) to list the push's changed files.
+  changes:
+    name: Detect support-data-relevant changes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      db_relevant: ${{ steps.filter.outputs.db_relevant }}
+    steps:
+      - name: Classify changed files
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base='${{ github.event.before }}'
+          head='${{ github.sha }}'
+          # New branch / unknown base / first push: no reliable diff, so run to be safe.
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            echo "No usable base ref; running support-data."
+            echo "db_relevant=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if ! files="$(gh api "repos/${{ github.repository }}/compare/${base}...${head}" --jq '.files[].filename' 2>/dev/null)"; then
+            echo "compare API failed; running support-data to be safe."
+            echo "db_relevant=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "Changed files in push:"; printf '%s\n' "$files"
+          # Files that CANNOT affect the support database or the unit tests. Anything else
+          # (any other oscal/** module, tests/**, pyproject.toml, bundled data, ...) is
+          # relevant and forces a rebuild.
+          irrelevant='^(oscal/_version\.py|docs/.*|.*\.md|LICENSE.*)$'
+          leftover="$(printf '%s\n' "$files" | grep -vE "$irrelevant" || true)"
+          if [ -n "$files" ] && [ -z "$leftover" ]; then
+            echo "Only release-metadata files changed; skipping the support-DB refresh."
+            echo "db_relevant=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "db_relevant=true" >> "$GITHUB_OUTPUT"
+          fi
+
   # On a push to main (a merge): rebuild the OSCAL support database, RE-RUN the unit tests
   # against that freshly built database, and commit the refreshed oscal_support.zip only if
   # the tests pass. The test step runs BEFORE the commit step, so a refresh that breaks the
   # tests is never committed to main. Lint and the standalone test matrix are skipped on main
   # (already validated in the PR); the refreshed database is the only thing new here.
   #
-  # Shares the main-asset-commit concurrency group with docs.yml so the two main-committing
-  # jobs never push concurrently.
+  # Gated on the `changes` job so a release-metadata-only push (e.g. a forgotten version bump)
+  # does not trigger the full ~30-min rebuild+retest. Shares the main-asset-commit concurrency
+  # group with docs.yml so the two main-committing jobs never push concurrently.
   support-data:
     name: Refresh support DB and re-test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: changes
+    if: needs.changes.outputs.db_relevant == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

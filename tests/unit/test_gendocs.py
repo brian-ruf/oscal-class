@@ -60,6 +60,94 @@ class TestCollectApi:
 
 
 # ---------------------------------------------------------------------------
+class TestVersionResolution:
+    """The project declares ``dynamic = ["version"]``; the version must still be found."""
+
+    def test_collect_api_reports_package_version(self, api):
+        # Single source of truth is oscal/_version.py (read via setuptools attr).
+        assert api["version"] == oscal.__version__
+
+    def test_read_project_metadata_resolves_dynamic_version(self):
+        name, version = gendocs.read_project_metadata(_pkg_dir())
+        assert name == "oscal"
+        assert version == oscal.__version__
+
+    def _make_project(self, tmp_path, pyproject_body, version_src=None):
+        (tmp_path / "pyproject.toml").write_text(pyproject_body, encoding="utf-8")
+        pkg = tmp_path / "mypkg"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("", encoding="utf-8")
+        if version_src is not None:
+            (pkg / "_version.py").write_text(version_src, encoding="utf-8")
+        return pkg
+
+    def test_static_version_wins(self, tmp_path):
+        pkg = self._make_project(
+            tmp_path, '[project]\nname = "mypkg"\nversion = "1.2.3"\n',
+            version_src='__version__ = "9.9.9"\n')
+        assert gendocs.read_project_metadata(str(pkg)) == ("mypkg", "1.2.3")
+
+    def test_dynamic_attr_target(self, tmp_path):
+        body = ('[project]\nname = "mypkg"\ndynamic = ["version"]\n'
+                '[tool.setuptools.dynamic]\nversion = { attr = "mypkg._version.VER" }\n')
+        pkg = self._make_project(tmp_path, body, version_src='VER = "2.0.1"\n')
+        assert gendocs.read_project_metadata(str(pkg))[1] == "2.0.1"
+
+    def test_dynamic_falls_back_to_version_file(self, tmp_path):
+        body = '[project]\nname = "mypkg"\ndynamic = ["version"]\n'
+        pkg = self._make_project(tmp_path, body, version_src='__version__: str = "3.4.5"\n')
+        assert gendocs.read_project_metadata(str(pkg))[1] == "3.4.5"
+
+    def test_dynamic_resolved_by_fallback_parser(self, tmp_path, monkeypatch):
+        # Python 3.9/3.10 without tomli use the minimal line parser (no attr lookup),
+        # which must still find <package>/_version.py.
+        monkeypatch.setattr(gendocs, "_toml", None)
+        body = '[project]\nname = "mypkg"\ndynamic = ["version"]\n'
+        pkg = self._make_project(tmp_path, body, version_src='__version__ = "5.6.7"\n')
+        assert gendocs.read_project_metadata(str(pkg)) == ("mypkg", "5.6.7")
+
+    def test_dynamic_without_literal_is_none(self, tmp_path):
+        # A computed (non-literal) version cannot be read statically -> None, no crash.
+        body = '[project]\nname = "mypkg"\ndynamic = ["version"]\n'
+        pkg = self._make_project(tmp_path, body, version_src='__version__ = ".".join(["1", "0"])\n')
+        assert gendocs.read_project_metadata(str(pkg)) == ("mypkg", None)
+
+    def test_read_version_literal_invalid_inputs(self, tmp_path):
+        missing = tmp_path / "nope.py"
+        assert gendocs._read_version_literal(missing) is None
+        broken = tmp_path / "broken.py"
+        broken.write_text("__version__ = (\n", encoding="utf-8")
+        assert gendocs._read_version_literal(broken) is None
+        nonstr = tmp_path / "nonstr.py"
+        nonstr.write_text("__version__ = 4\n", encoding="utf-8")
+        assert gendocs._read_version_literal(nonstr) is None
+
+
+# ---------------------------------------------------------------------------
+class TestVersionStamp:
+    """Both outputs carry the version as literal text (no JS / template injection)."""
+
+    @pytest.mark.parametrize("render", [gendocs.render_llm_html, gendocs.render_human_html])
+    def test_meta_and_visible_version(self, api, render):
+        html = render(api)
+        v = re.escape(oscal.__version__)
+        assert re.search(rf'<meta name="package-version" content="{v}">', html)
+        assert re.search(rf"[Vv]ersion {v}", html)
+
+    @pytest.mark.parametrize("render", [gendocs.render_llm_html, gendocs.render_human_html])
+    def test_no_version_omits_stamp(self, api, render):
+        html = render(dict(api, version=None))
+        _assert_parses(html)
+        assert 'name="package-version"' not in html
+
+    @pytest.mark.parametrize("render", [gendocs.render_llm_html, gendocs.render_human_html])
+    def test_version_is_escaped(self, api, render):
+        html = render(dict(api, version='1.0"><x>'))
+        assert '<x>' not in html
+        assert 'content="1.0&quot;&gt;&lt;x&gt;"' in html
+
+
+# ---------------------------------------------------------------------------
 class TestRenderLlm:
 
     def test_parses_and_has_markers(self, api):
