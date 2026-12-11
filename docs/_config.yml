@@ -1,6 +1,8 @@
 title: oscal-class Documentation
 description: Guides and API reference for the OSCAL Python library.
 theme: minima
+plugins:
+  - jekyll-redirect-from
 
 defaults:
   - scope:

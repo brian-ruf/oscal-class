@@ -79,7 +79,8 @@ def _write(tmp_path, name, doc):
     doc["catalog"]["groups"][0]["controls"][0]["links"][0]["href"] = f"#{res['uuid']}"
     path = os.path.join(str(tmp_path), name)
     with open(path, "w") as fh:
-        _inject_statements(doc); json.dump(doc, fh)
+        _inject_statements(doc)
+        json.dump(doc, fh)
     return path
 
 
@@ -384,6 +385,53 @@ class TestSelection:
                                exclude=[{"with-ids": ["au-2"]}])
         assert {c["id"] for c in p.get_control_list()} == {"au-1"}
 
+    # --- with-child-controls through the public authoring API, verified after resolve() ---
+
+    def _resolved_ids(self, p):
+        assert p.resolve() == ResolutionStatus.RESOLVED
+        return {c["id"] for c in p.catalog.get_control_list()}
+
+    def test_add_include_with_children_false_writes_no(self, src_path):
+        p = Profile.new("Sel")
+        p.add_import(src_path)
+        imp = p.add_import_include(src_path, ids=["ac-1"], with_children=False)
+        assert imp["include-controls"][-1]["with-child-controls"] == "no"
+        assert self._resolved_ids(p) == {"ac-1"}
+
+    def test_add_include_with_children_true_resolves_children_nested(self, src_path):
+        p = Profile.new("Sel")
+        p.add_import(src_path)
+        p.add_import_include(src_path, ids=["ac-1"], with_children=True)
+        assert self._resolved_ids(p) == {"ac-1", "ac-1.1"}
+        ac1 = p.catalog.get_control_by_id("ac-1")
+        assert [c["id"] for c in ac1.get("controls", [])] == ["ac-1.1"]
+
+    def test_add_include_child_only_pulls_parent_nested(self, src_path):
+        p = Profile.new("Sel")
+        p.add_import(src_path)
+        p.add_import_include(src_path, ids=["ac-1.1"])
+        assert self._resolved_ids(p) == {"ac-1", "ac-1.1"}
+        ac1 = p.catalog.get_control_by_id("ac-1")
+        assert [c["id"] for c in ac1.get("controls", [])] == ["ac-1.1"]
+
+    def test_add_exclude_with_children_false_keeps_children(self, src_path):
+        p = Profile.new("Sel")
+        p.add_import(src_path, include_all=True)
+        imp = p.add_import_exclude(src_path, ids=["ac-1"], with_children=False)
+        assert imp["exclude-controls"][-1]["with-child-controls"] == "no"
+        ids = self._resolved_ids(p)
+        assert "ac-1" not in ids
+        assert "ac-1.1" in ids
+
+    def test_add_exclude_with_children_true_drops_children(self, src_path):
+        p = Profile.new("Sel")
+        p.add_import(src_path, include_all=True)
+        imp = p.add_import_exclude(src_path, ids=["ac-1"], with_children=True)
+        assert imp["exclude-controls"][-1]["with-child-controls"] == "yes"
+        ids = self._resolved_ids(p)
+        assert not ({"ac-1", "ac-1.1"} & ids)
+        assert "ac-2" in ids
+
     def test_empty_groups_pruned(self, src_path):
         p = self._with_include(src_path, [{"matching": [{"pattern": "au-*"}]}])
         assert p.get_group_by_id("ac") is None
@@ -523,7 +571,8 @@ class TestMultiImport:
             doc["catalog"]["controls"] = [{"id": c, "title": c} for c in root_controls]
         path = os.path.join(str(tmp_path), name)
         with open(path, "w") as fh:
-            _inject_statements(doc); json.dump(doc, fh)
+            _inject_statements(doc)
+            json.dump(doc, fh)
         return path
 
     def test_root_controls_and_groups_coexist(self, tmp_path):
@@ -560,7 +609,8 @@ class TestMultiImport:
                    "groups": groups_block}}
             path = os.path.join(str(tmp_path), name)
             with open(path, "w") as fh:
-                _inject_statements(doc); json.dump(doc, fh)
+                _inject_statements(doc)
+                json.dump(doc, fh)
             return path
         a = _cat("ga.json", "a1111111-1111-4111-8111-111111111111",
                  [{"id": "g", "title": "G", "controls": [{"id": "c1", "title": "C1"}]}])
@@ -632,7 +682,8 @@ class TestCombineSemantics:
                            "controls": ctrls} for g, ctrls in groups]}}
         path = os.path.join(str(tmp_path), name)
         with open(path, "w") as fh:
-            _inject_statements(doc); json.dump(doc, fh)
+            _inject_statements(doc)
+            json.dump(doc, fh)
         return path
 
     def _ids(self, prof):
@@ -706,7 +757,8 @@ class TestUuidCollision:
                            "controls": [{"id": c, "title": c} for c in ctrls]}]}}
         path = os.path.join(str(tmp_path), name)
         with open(path, "w") as fh:
-            _inject_statements(doc); json.dump(doc, fh)
+            _inject_statements(doc)
+            json.dump(doc, fh)
         return path
 
     def test_collision_reassigned_and_all_controls_kept(self, tmp_path, caplog):

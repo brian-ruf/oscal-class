@@ -88,6 +88,21 @@ class TestMatchSelectEntries:
             [{"with-ids": ["ac-2"], "with-child-controls": "yes"}], self._map())
         assert got == {"ac-2", "ac-2.1", "ac-2.1.1", "ac-2.2"}
 
+    def test_with_child_controls_explicit_no(self):
+        got = _match_select_entries_tree(
+            [{"with-ids": ["ac-2"], "with-child-controls": "no"}], self._map())
+        assert got == {"ac-2"}
+
+    def test_with_child_controls_case_insensitive_yes(self):
+        got = _match_select_entries_tree(
+            [{"with-ids": ["ac-2.1"], "with-child-controls": "YES"}], self._map())
+        assert got == {"ac-2.1", "ac-2.1.1"}
+
+    def test_with_child_controls_on_leaf_adds_nothing(self):
+        got = _match_select_entries_tree(
+            [{"with-ids": ["ac-1"], "with-child-controls": "yes"}], self._map())
+        assert got == {"ac-1"}
+
     def test_union_across_entries(self):
         got = _match_select_entries_tree([{"with-ids": ["ac-1"]}, {"with-ids": ["au-1"]}], self._map())
         assert got == {"ac-1", "au-1"}
@@ -117,6 +132,48 @@ class TestSelectedTreeIds:
              "exclude-controls": [{"with-ids": ["ac-2"], "with-child-controls": "yes"}]}, _tree())
         assert not ({"ac-2", "ac-2.1", "ac-2.1.1", "ac-2.2"} & sel)
         assert "ac-1" in sel
+
+    def test_exclude_parent_without_children_explicit_no(self):
+        # with-child-controls "no" on exclude removes ONLY the named control; its
+        # descendants stay in scope.
+        sel, warn = _selected_tree_ids(
+            {"include-all": {},
+             "exclude-controls": [{"with-ids": ["ac-2"], "with-child-controls": "no"}]}, _tree())
+        assert "ac-2" not in sel
+        assert {"ac-2.1", "ac-2.1.1", "ac-2.2"} <= sel
+        assert warn == []
+
+    def test_exclude_parent_without_children_default(self):
+        # Omitted flag behaves as "no".
+        sel, _ = _selected_tree_ids(
+            {"include-all": {}, "exclude-controls": [{"with-ids": ["ac-2"]}]}, _tree())
+        assert "ac-2" not in sel
+        assert {"ac-2.1", "ac-2.1.1", "ac-2.2"} <= sel
+
+    def test_exclude_middle_with_children_no_keeps_grandchild(self):
+        sel, _ = _selected_tree_ids(
+            {"include-all": {},
+             "exclude-controls": [{"with-ids": ["ac-2.1"], "with-child-controls": "no"}]}, _tree())
+        assert "ac-2.1" not in sel
+        assert {"ac-2", "ac-2.1.1", "ac-2.2"} <= sel
+
+    def test_exclude_middle_with_children_yes_drops_subtree_only(self):
+        sel, _ = _selected_tree_ids(
+            {"include-all": {},
+             "exclude-controls": [{"with-ids": ["ac-2.1"], "with-child-controls": "yes"}]}, _tree())
+        assert not ({"ac-2.1", "ac-2.1.1"} & sel)
+        assert {"ac-2", "ac-2.2"} <= sel
+
+    def test_include_with_children_yes_then_exclude_parent_no(self):
+        sel, _ = _selected_tree_ids(
+            {"include-controls": [{"with-ids": ["ac-2"], "with-child-controls": "yes"}],
+             "exclude-controls": [{"with-ids": ["ac-2"], "with-child-controls": "no"}]}, _tree())
+        assert sel == {"ac-2.1", "ac-2.1.1", "ac-2.2"}
+
+    def test_include_parent_with_children_no(self):
+        sel, warn = _selected_tree_ids(
+            {"include-controls": [{"with-ids": ["ac-2"], "with-child-controls": "no"}]}, _tree())
+        assert sel == {"ac-2"} and warn == []
 
     def test_include_controls(self):
         sel, warn = _selected_tree_ids({"include-controls": [{"with-ids": ["ac-1", "ac-2"]}]}, _tree())

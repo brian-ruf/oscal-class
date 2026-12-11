@@ -1,4 +1,6 @@
 ---
+redirect_from:
+  - /ROADMAP.html
 ---
 
 # ROADMAP (_Updated November 24, 2026_)
@@ -149,7 +151,7 @@ below (POA&M / AP / AR).
       without releasing library code from main.
     - Rejected for now: automatic *library* releases on new OSCAL data (would ship whatever
       is on main).
-    - Details, options, and suggested sequence: [OSCAL_VERSION_MONITORING.md](OSCAL_VERSION_MONITORING.md).
+    - Details, options, and suggested sequence: [OSCAL_VERSION_MONITORING.md](../OSCAL_VERSION_MONITORING.md).
 
 ### SBOM Packaging — PEP 770 Alignment
 

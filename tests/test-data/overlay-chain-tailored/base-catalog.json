@@ -1,0 +1,185 @@
+{
+  "catalog": {
+    "uuid": "5a1c0001-0000-4000-8000-000000000001",
+    "metadata": {
+      "title": "Synthetic Base Control Catalog",
+      "last-modified": "2026-01-01T00:00:00Z",
+      "version": "1.0.0",
+      "oscal-version": "1.1.3"
+    },
+    "groups": [
+      {
+        "id": "ac",
+        "class": "family",
+        "title": "Access Control",
+        "controls": [
+          {
+            "id": "ac-1",
+            "title": "Policy and Procedures",
+            "params": [
+              {
+                "id": "ac-1_prm_1",
+                "label": "organization-defined personnel"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ac-1_smt",
+                "name": "statement",
+                "prose": "Develop and disseminate to {{ insert: param, ac-1_prm_1 }} an access control policy."
+              }
+            ]
+          },
+          {
+            "id": "ac-2",
+            "title": "Account Management",
+            "parts": [
+              {
+                "id": "ac-2_smt",
+                "name": "statement",
+                "prose": "."
+              }
+            ],
+            "controls": [
+              {
+                "id": "ac-2.1",
+                "title": "Automated System Account Management",
+                "parts": [
+                  {
+                    "id": "ac-2.1_smt",
+                    "name": "statement",
+                    "prose": "."
+                  }
+                ]
+              },
+              {
+                "id": "ac-2.2",
+                "title": "Automated Temporary and Emergency Account Management",
+                "parts": [
+                  {
+                    "id": "ac-2.2_smt",
+                    "name": "statement",
+                    "prose": "."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "ac-3",
+            "title": "Access Enforcement",
+            "parts": [
+              {
+                "id": "ac-3_smt",
+                "name": "statement",
+                "prose": "."
+              }
+            ],
+            "controls": [
+              {
+                "id": "ac-3.14",
+                "title": "Individual Access",
+                "parts": [
+                  {
+                    "id": "ac-3.14_smt",
+                    "name": "statement",
+                    "prose": "."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "ca",
+        "class": "family",
+        "title": "Assessment, Authorization, and Monitoring",
+        "controls": [
+          {
+            "id": "ca-7",
+            "title": "Continuous Monitoring",
+            "params": [
+              {
+                "id": "ca-7_prm_1",
+                "label": "organization-defined frequency"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ca-7_smt",
+                "name": "statement",
+                "parts": [
+                  {
+                    "id": "ca-7_smt.a",
+                    "name": "item",
+                    "props": [
+                      {
+                        "name": "label",
+                        "value": "a."
+                      }
+                    ],
+                    "prose": "Establish system-level metrics to be monitored;"
+                  },
+                  {
+                    "id": "ca-7_smt.b",
+                    "name": "item",
+                    "props": [
+                      {
+                        "name": "label",
+                        "value": "b."
+                      }
+                    ],
+                    "prose": "Establish {{ insert: param, ca-7_prm_1 }} for monitoring;"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pt",
+        "class": "family",
+        "title": "PII Processing and Transparency",
+        "controls": [
+          {
+            "id": "pt-1",
+            "title": "Policy and Procedures",
+            "parts": [
+              {
+                "id": "pt-1_smt",
+                "name": "statement",
+                "prose": "."
+              }
+            ]
+          },
+          {
+            "id": "pt-2",
+            "title": "Authority to Process PII",
+            "parts": [
+              {
+                "id": "pt-2_smt",
+                "name": "statement",
+                "prose": "."
+              }
+            ],
+            "controls": [
+              {
+                "id": "pt-2.1",
+                "title": "Data Tagging",
+                "parts": [
+                  {
+                    "id": "pt-2.1_smt",
+                    "name": "statement",
+                    "prose": "."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

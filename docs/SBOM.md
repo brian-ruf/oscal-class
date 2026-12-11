@@ -82,5 +82,5 @@ the built wheel, which is the authoritative source.
 
 In-artifact SBOM embedding per **PEP 770** (SBOM carried inside the wheel under
 `.dist-info/sboms/`, so it is always version-exact for whatever artifact a consumer
-downloaded) is tracked in the project [ROADMAP](ROADMAP.html) and will be adopted once
+downloaded) is tracked in the project [ROADMAP](PLANNING/ROADMAP.html) and will be adopted once
 build-backend support matures.

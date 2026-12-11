@@ -360,7 +360,7 @@ Do not confuse the OSCAL **merge directive** with the library's `MergeStrategy`:
 
 - **`resolve()` fully rebuilds** the resolved catalog each call. Content-based
   change-detection (skip re-resolution when nothing changed) is planned alongside the
-  library-wide caching/TTL work; see `docs/ROADMAP.md`.
+  library-wide caching/TTL work; see `docs/PLANNING/ROADMAP.md`.
 - **`custom` merge** is deferred (falls back to `as-is`).
 - **Out-of-scope cross-references** (a control referencing another control not in the
   baseline) are rewritten to absolute source URIs, matching the reference resolver.

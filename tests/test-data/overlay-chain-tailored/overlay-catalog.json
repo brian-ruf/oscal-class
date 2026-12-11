@@ -1,0 +1,138 @@
+{
+  "catalog": {
+    "uuid": "5a1c0002-0000-4000-8000-000000000001",
+    "metadata": {
+      "title": "Synthetic Agency Control Overlay Catalog",
+      "last-modified": "2026-01-01T00:00:00Z",
+      "version": "1.0.0",
+      "oscal-version": "1.1.3"
+    },
+    "groups": [
+      {
+        "id": "ac",
+        "title": "Access Control",
+        "controls": [
+          {
+            "id": "ac-2_ov-01",
+            "class": "agency-overlay",
+            "title": "Control Overlay AC-02 OV-01",
+            "props": [
+              {
+                "name": "label",
+                "value": "AC-02 OV-01"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ac-2_ov-01_smt",
+                "name": "statement",
+                "prose": "Uniquely identify each service accessing critical software."
+              }
+            ],
+            "links": [
+              {
+                "href": "#5a1c0002-0000-4000-8000-0000000000ff",
+                "rel": "parent",
+                "resource-fragment": "ac-2"
+              }
+            ]
+          },
+          {
+            "id": "ac-2_ov-02",
+            "class": "agency-overlay",
+            "title": "Control Overlay AC-02 OV-02",
+            "props": [
+              {
+                "name": "label",
+                "value": "AC-02 OV-02"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ac-2_ov-02_smt",
+                "name": "statement",
+                "prose": "Require unique identification of each administrator."
+              }
+            ],
+            "links": [
+              {
+                "href": "#5a1c0002-0000-4000-8000-0000000000ff",
+                "rel": "parent",
+                "resource-fragment": "ac-2"
+              }
+            ]
+          },
+          {
+            "id": "ac-2.2_ov-01",
+            "class": "agency-overlay",
+            "title": "Control Overlay AC-02(02) OV-01",
+            "props": [
+              {
+                "name": "label",
+                "value": "AC-02(02) OV-01"
+              }
+            ],
+            "parts": [
+              {
+                "id": "ac-2.2_ov-01_smt",
+                "name": "statement",
+                "prose": "Disable emergency accounts within 24 hours."
+              }
+            ],
+            "links": [
+              {
+                "href": "#5a1c0002-0000-4000-8000-0000000000ff",
+                "rel": "parent",
+                "resource-fragment": "ac-2.2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "sa",
+        "title": "System and Services Acquisition",
+        "controls": [
+          {
+            "id": "sa-1_ov-01",
+            "class": "agency-overlay",
+            "title": "Control Overlay SA-01 OV-01",
+            "props": [
+              {
+                "name": "label",
+                "value": "SA-01 OV-01"
+              }
+            ],
+            "parts": [
+              {
+                "id": "sa-1_ov-01_smt",
+                "name": "statement",
+                "prose": "Include privacy requirements in acquisition policy."
+              }
+            ],
+            "links": [
+              {
+                "href": "#5a1c0002-0000-4000-8000-0000000000ff",
+                "rel": "parent",
+                "resource-fragment": "sa-1"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "back-matter": {
+      "resources": [
+        {
+          "uuid": "5a1c0002-0000-4000-8000-0000000000ff",
+          "title": "Synthetic Base Control Catalog",
+          "rlinks": [
+            {
+              "href": "base-catalog.json"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
