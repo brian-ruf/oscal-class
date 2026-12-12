@@ -4,6 +4,7 @@
 <title>oscal API reference</title>
 <meta name="generator" content="oscal.gendocs">
 <meta name="doc-format" content="human">
+<meta name="package-version" content="4.4.0">
 <style>
 :root{--bg:#fff;--fg:#1a202c;--muted:#5b6675;--line:#e2e8f0;--accent:#2b6cb0;--code:#f6f8fa;--side:#f8fafc}
 *{box-sizing:border-box}
@@ -47,7 +48,7 @@ pre.doc{white-space:pre-wrap;background:var(--code);border-left:3px solid var(--
 </style></head><body>
 <div class="layout">
 <aside class="sidebar">
-<div class="brand">oscal </div>
+<div class="brand">oscal <span>4.4.0</span></div>
 <div class="muted">API reference</div>
 <input id="filter" type="search" placeholder="Filter symbols…" aria-label="Filter symbols">
 <nav id="nav">
@@ -148,7 +149,7 @@ pre.doc{white-space:pre-wrap;background:var(--code);border-left:3px solid var(--
 <main>
 <div class="page-header">
 <h1>oscal — API reference</h1>
-<div class="muted">Generated 2026-11-26T17:30:05Z · 12 modules · 36 classes · 857 methods · 33 functions</div>
+<div class="muted">Version 4.4.0 · Generated 2026-12-12T20:12:34Z · 12 modules · 36 classes · 884 methods · 33 functions</div>
 </div>
 <section class="module" id="oscal.oscal_support">
 <h2 class="module-title">oscal.oscal_support<a class="anchor" href="#oscal.oscal_support" title="Link to this item">#</a></h2>
@@ -1691,6 +1692,29 @@ Module constants:
         See :meth:`_collect_in_scope` for ``include_imports``, the ``source-document``
         annotation, and de-duplication (first-wins by ``uuid``).</pre>
 </div>
+<div class="member" id="oscal.oscal_content.OSCAL.add_document_id">
+<span class="badge method">method</span><code class="sig">def add_document_id(self, identifier: &#x27;str&#x27;, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[list]&#x27;</code><a class="anchor" href="#oscal.oscal_content.OSCAL.add_document_id" title="Link to this item">#</a>
+<pre class="doc">Append a ``metadata.document-ids`` entry.
+
+        ``identifier`` is required; ``scheme`` is optional. Both are validated against
+        their datatypes AS DEFINED IN THE METASCHEMA for this document&#x27;s OSCAL version
+        (``identifier`` → the field&#x27;s datatype, e.g. ``string``: non-empty, no leading or
+        trailing whitespace; ``scheme`` → the flag&#x27;s datatype, e.g. ``uri``). Values are
+        stored exactly as given — nothing is trimmed or repaired.
+
+        A ``scheme`` of ``None`` or ``&quot;&quot;`` is omitted from the entry (an unscoped
+        identifier). An entry whose ``(scheme, identifier)`` pair already exists is
+        rejected: OSCAL requires that pair to be unique.
+
+        Args:
+            identifier (str, required): The document identifier.
+            scheme (str | None, optional): The identifier scheme URI.
+
+        Returns:
+            Optional[list]: A safe copy of the updated ``document-ids`` (see
+                :meth:`document_ids`), or None when rejected (bad argument, failed datatype,
+                duplicate pair, metaschema index unavailable, or content not mutable).</pre>
+</div>
 <div class="member" id="oscal.oscal_content.OSCAL.add_import">
 <span class="badge method">method</span><code class="sig">def add_import(self, href: &#x27;str&#x27;, uuid: &#x27;str&#x27; = &#x27;&#x27;, title: &#x27;str&#x27; = &#x27;&#x27;, description: &#x27;str&#x27; = &#x27;&#x27;, props: &#x27;list&#x27; = [], version: &#x27;str&#x27; = &#x27;&#x27;, remarks: &#x27;str&#x27; = &#x27;&#x27;, *, include_all: &#x27;bool&#x27; = False) -&gt; &#x27;ImportResult&#x27;</code><a class="anchor" href="#oscal.oscal_content.OSCAL.add_import" title="Link to this item">#</a>
 <pre class="doc">Add a first-level import to this document, backed by a back-matter resource.
@@ -1765,6 +1789,41 @@ Module constants:
 
         Returns:
             dict | None: The newly created resource dict, or None on failure.</pre>
+</div>
+<div class="member" id="oscal.oscal_content.OSCAL.document_id">
+<span class="badge method">method</span><code class="sig">def document_id(self, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[str]&#x27;</code><a class="anchor" href="#oscal.oscal_content.OSCAL.document_id" title="Link to this item">#</a>
+<pre class="doc">Return the ``identifier`` of the ``metadata.document-ids`` entry for *scheme*.
+
+        Matching is an exact string comparison on ``scheme``. Pass ``None`` (the default)
+        to get the identifier of an entry that has NO ``scheme``. Entries without an
+        ``identifier`` are ignored.
+
+        OSCAL&#x27;s uniqueness rule for ``document-id`` keys on the ``(scheme, identifier)``
+        PAIR, not on ``scheme`` alone, so several identifiers may legitimately share one
+        scheme. When more than one matches, the first in document order is returned and a
+        warning is logged; use :meth:`document_ids` to see them all.
+
+        Args:
+            scheme (str | None, optional): The scheme URI to look up, or ``None`` for an
+                unscoped identifier.
+
+        Returns:
+            Optional[str]: The identifier, or None when nothing matches or *scheme* is not
+                a non-empty string / None.</pre>
+</div>
+<div class="member" id="oscal.oscal_content.OSCAL.document_ids">
+<span class="badge method">method</span><code class="sig">def document_ids(self) -&gt; &#x27;list&#x27;</code><a class="anchor" href="#oscal.oscal_content.OSCAL.document_ids" title="Link to this item">#</a>
+<pre class="doc">Every ``metadata.document-ids`` entry of THIS document, as safe copies.
+
+        Entries are returned as stored, in document order: ``{&quot;scheme&quot;: &lt;uri&gt;,
+        &quot;identifier&quot;: &lt;str&gt;}``. ``scheme`` is optional in OSCAL, so an entry may lack it
+        (an unscoped identifier). An entry missing ``identifier`` (structurally required,
+        but tolerated on load) is still listed, so callers see exactly what the document
+        holds. Document identifiers describe this document only, so imports are never
+        consulted.
+
+        Returns:
+            list[dict]: Detached copies (possibly empty).</pre>
 </div>
 <div class="member" id="oscal.oscal_content.OSCAL.dump">
 <span class="badge method">method</span><code class="sig">def dump(self, filename: &#x27;str&#x27; = &#x27;&#x27;, format: &#x27;str&#x27; = &#x27;&#x27;, pretty_print: &#x27;bool&#x27; = False) -&gt; &#x27;bool&#x27;</code><a class="anchor" href="#oscal.oscal_content.OSCAL.dump" title="Link to this item">#</a>
@@ -2449,7 +2508,8 @@ Module constants:
 <div class="member" id="oscal.oscal_content.OSCAL.reference_findings">
 <span class="badge property">property</span><code class="sig">property reference_findings</code><a class="anchor" href="#oscal.oscal_content.OSCAL.reference_findings" title="Link to this item">#</a>
 <pre class="doc">list[dict]: Phase-3 referential-integrity / uniqueness findings from the most recent
-        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` subset of
+        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` /
+        ``unevaluable-key`` subset of
         :attr:`validation_errors`. Each carries ``level`` (ERROR/WARNING/INFORMATIONAL) and
         ``rule-source`` (``metaschema``/``library``). These form a separate dimension reported by
         ``validation_status[&#x27;references&#x27;]`` and do **not** affect :attr:`is_valid`.</pre>
@@ -3328,6 +3388,29 @@ backward compatibility.</pre>
         See :meth:`_collect_in_scope` for ``include_imports``, the ``source-document``
         annotation, and de-duplication (first-wins by ``uuid``).</pre>
 </div>
+<div class="member" id="oscal.oscal_controls.Catalog.add_document_id">
+<span class="badge method">method</span><code class="sig">def add_document_id(self, identifier: &#x27;str&#x27;, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[list]&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Catalog.add_document_id" title="Link to this item">#</a>
+<pre class="doc">Append a ``metadata.document-ids`` entry.
+
+        ``identifier`` is required; ``scheme`` is optional. Both are validated against
+        their datatypes AS DEFINED IN THE METASCHEMA for this document&#x27;s OSCAL version
+        (``identifier`` → the field&#x27;s datatype, e.g. ``string``: non-empty, no leading or
+        trailing whitespace; ``scheme`` → the flag&#x27;s datatype, e.g. ``uri``). Values are
+        stored exactly as given — nothing is trimmed or repaired.
+
+        A ``scheme`` of ``None`` or ``&quot;&quot;`` is omitted from the entry (an unscoped
+        identifier). An entry whose ``(scheme, identifier)`` pair already exists is
+        rejected: OSCAL requires that pair to be unique.
+
+        Args:
+            identifier (str, required): The document identifier.
+            scheme (str | None, optional): The identifier scheme URI.
+
+        Returns:
+            Optional[list]: A safe copy of the updated ``document-ids`` (see
+                :meth:`document_ids`), or None when rejected (bad argument, failed datatype,
+                duplicate pair, metaschema index unavailable, or content not mutable).</pre>
+</div>
 <div class="member" id="oscal.oscal_controls.Catalog.add_import">
 <span class="badge method">method</span><code class="sig">def add_import(self, href: &#x27;str&#x27;, uuid: &#x27;str&#x27; = &#x27;&#x27;, title: &#x27;str&#x27; = &#x27;&#x27;, description: &#x27;str&#x27; = &#x27;&#x27;, props: &#x27;list&#x27; = [], version: &#x27;str&#x27; = &#x27;&#x27;, remarks: &#x27;str&#x27; = &#x27;&#x27;, *, include_all: &#x27;bool&#x27; = False) -&gt; &#x27;ImportResult&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Catalog.add_import" title="Link to this item">#</a>
 <pre class="doc">Add a first-level import to this document, backed by a back-matter resource.
@@ -3491,6 +3574,41 @@ backward compatibility.</pre>
 
         Note:
             Refreshes ``controls_tree`` when a group is successfully added.</pre>
+</div>
+<div class="member" id="oscal.oscal_controls.Catalog.document_id">
+<span class="badge method">method</span><code class="sig">def document_id(self, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[str]&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Catalog.document_id" title="Link to this item">#</a>
+<pre class="doc">Return the ``identifier`` of the ``metadata.document-ids`` entry for *scheme*.
+
+        Matching is an exact string comparison on ``scheme``. Pass ``None`` (the default)
+        to get the identifier of an entry that has NO ``scheme``. Entries without an
+        ``identifier`` are ignored.
+
+        OSCAL&#x27;s uniqueness rule for ``document-id`` keys on the ``(scheme, identifier)``
+        PAIR, not on ``scheme`` alone, so several identifiers may legitimately share one
+        scheme. When more than one matches, the first in document order is returned and a
+        warning is logged; use :meth:`document_ids` to see them all.
+
+        Args:
+            scheme (str | None, optional): The scheme URI to look up, or ``None`` for an
+                unscoped identifier.
+
+        Returns:
+            Optional[str]: The identifier, or None when nothing matches or *scheme* is not
+                a non-empty string / None.</pre>
+</div>
+<div class="member" id="oscal.oscal_controls.Catalog.document_ids">
+<span class="badge method">method</span><code class="sig">def document_ids(self) -&gt; &#x27;list&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Catalog.document_ids" title="Link to this item">#</a>
+<pre class="doc">Every ``metadata.document-ids`` entry of THIS document, as safe copies.
+
+        Entries are returned as stored, in document order: ``{&quot;scheme&quot;: &lt;uri&gt;,
+        &quot;identifier&quot;: &lt;str&gt;}``. ``scheme`` is optional in OSCAL, so an entry may lack it
+        (an unscoped identifier). An entry missing ``identifier`` (structurally required,
+        but tolerated on load) is still listed, so callers see exactly what the document
+        holds. Document identifiers describe this document only, so imports are never
+        consulted.
+
+        Returns:
+            list[dict]: Detached copies (possibly empty).</pre>
 </div>
 <div class="member" id="oscal.oscal_controls.Catalog.dump">
 <span class="badge method">method</span><code class="sig">def dump(self, filename: &#x27;str&#x27; = &#x27;&#x27;, format: &#x27;str&#x27; = &#x27;&#x27;, pretty_print: &#x27;bool&#x27; = False) -&gt; &#x27;bool&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Catalog.dump" title="Link to this item">#</a>
@@ -4281,7 +4399,8 @@ backward compatibility.</pre>
 <div class="member" id="oscal.oscal_controls.Catalog.reference_findings">
 <span class="badge property">property</span><code class="sig">property reference_findings</code><a class="anchor" href="#oscal.oscal_controls.Catalog.reference_findings" title="Link to this item">#</a>
 <pre class="doc">list[dict]: Phase-3 referential-integrity / uniqueness findings from the most recent
-        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` subset of
+        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` /
+        ``unevaluable-key`` subset of
         :attr:`validation_errors`. Each carries ``level`` (ERROR/WARNING/INFORMATIONAL) and
         ``rule-source`` (``metaschema``/``library``). These form a separate dimension reported by
         ``validation_status[&#x27;references&#x27;]`` and do **not** affect :attr:`is_valid`.</pre>
@@ -4836,6 +4955,29 @@ backward compatibility.</pre>
         See :meth:`_collect_in_scope` for ``include_imports``, the ``source-document``
         annotation, and de-duplication (first-wins by ``uuid``).</pre>
 </div>
+<div class="member" id="oscal.oscal_controls.Mapping.add_document_id">
+<span class="badge method">method</span><code class="sig">def add_document_id(self, identifier: &#x27;str&#x27;, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[list]&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Mapping.add_document_id" title="Link to this item">#</a>
+<pre class="doc">Append a ``metadata.document-ids`` entry.
+
+        ``identifier`` is required; ``scheme`` is optional. Both are validated against
+        their datatypes AS DEFINED IN THE METASCHEMA for this document&#x27;s OSCAL version
+        (``identifier`` → the field&#x27;s datatype, e.g. ``string``: non-empty, no leading or
+        trailing whitespace; ``scheme`` → the flag&#x27;s datatype, e.g. ``uri``). Values are
+        stored exactly as given — nothing is trimmed or repaired.
+
+        A ``scheme`` of ``None`` or ``&quot;&quot;`` is omitted from the entry (an unscoped
+        identifier). An entry whose ``(scheme, identifier)`` pair already exists is
+        rejected: OSCAL requires that pair to be unique.
+
+        Args:
+            identifier (str, required): The document identifier.
+            scheme (str | None, optional): The identifier scheme URI.
+
+        Returns:
+            Optional[list]: A safe copy of the updated ``document-ids`` (see
+                :meth:`document_ids`), or None when rejected (bad argument, failed datatype,
+                duplicate pair, metaschema index unavailable, or content not mutable).</pre>
+</div>
 <div class="member" id="oscal.oscal_controls.Mapping.add_import">
 <span class="badge method">method</span><code class="sig">def add_import(self, href: &#x27;str&#x27;, uuid: &#x27;str&#x27; = &#x27;&#x27;, title: &#x27;str&#x27; = &#x27;&#x27;, description: &#x27;str&#x27; = &#x27;&#x27;, props: &#x27;list&#x27; = [], version: &#x27;str&#x27; = &#x27;&#x27;, remarks: &#x27;str&#x27; = &#x27;&#x27;, *, include_all: &#x27;bool&#x27; = False) -&gt; &#x27;ImportResult&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Mapping.add_import" title="Link to this item">#</a>
 <pre class="doc">Add a first-level import to this document, backed by a back-matter resource.
@@ -4910,6 +5052,41 @@ backward compatibility.</pre>
 
         Returns:
             dict | None: The newly created resource dict, or None on failure.</pre>
+</div>
+<div class="member" id="oscal.oscal_controls.Mapping.document_id">
+<span class="badge method">method</span><code class="sig">def document_id(self, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[str]&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Mapping.document_id" title="Link to this item">#</a>
+<pre class="doc">Return the ``identifier`` of the ``metadata.document-ids`` entry for *scheme*.
+
+        Matching is an exact string comparison on ``scheme``. Pass ``None`` (the default)
+        to get the identifier of an entry that has NO ``scheme``. Entries without an
+        ``identifier`` are ignored.
+
+        OSCAL&#x27;s uniqueness rule for ``document-id`` keys on the ``(scheme, identifier)``
+        PAIR, not on ``scheme`` alone, so several identifiers may legitimately share one
+        scheme. When more than one matches, the first in document order is returned and a
+        warning is logged; use :meth:`document_ids` to see them all.
+
+        Args:
+            scheme (str | None, optional): The scheme URI to look up, or ``None`` for an
+                unscoped identifier.
+
+        Returns:
+            Optional[str]: The identifier, or None when nothing matches or *scheme* is not
+                a non-empty string / None.</pre>
+</div>
+<div class="member" id="oscal.oscal_controls.Mapping.document_ids">
+<span class="badge method">method</span><code class="sig">def document_ids(self) -&gt; &#x27;list&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Mapping.document_ids" title="Link to this item">#</a>
+<pre class="doc">Every ``metadata.document-ids`` entry of THIS document, as safe copies.
+
+        Entries are returned as stored, in document order: ``{&quot;scheme&quot;: &lt;uri&gt;,
+        &quot;identifier&quot;: &lt;str&gt;}``. ``scheme`` is optional in OSCAL, so an entry may lack it
+        (an unscoped identifier). An entry missing ``identifier`` (structurally required,
+        but tolerated on load) is still listed, so callers see exactly what the document
+        holds. Document identifiers describe this document only, so imports are never
+        consulted.
+
+        Returns:
+            list[dict]: Detached copies (possibly empty).</pre>
 </div>
 <div class="member" id="oscal.oscal_controls.Mapping.dump">
 <span class="badge method">method</span><code class="sig">def dump(self, filename: &#x27;str&#x27; = &#x27;&#x27;, format: &#x27;str&#x27; = &#x27;&#x27;, pretty_print: &#x27;bool&#x27; = False) -&gt; &#x27;bool&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Mapping.dump" title="Link to this item">#</a>
@@ -5594,7 +5771,8 @@ backward compatibility.</pre>
 <div class="member" id="oscal.oscal_controls.Mapping.reference_findings">
 <span class="badge property">property</span><code class="sig">property reference_findings</code><a class="anchor" href="#oscal.oscal_controls.Mapping.reference_findings" title="Link to this item">#</a>
 <pre class="doc">list[dict]: Phase-3 referential-integrity / uniqueness findings from the most recent
-        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` subset of
+        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` /
+        ``unevaluable-key`` subset of
         :attr:`validation_errors`. Each carries ``level`` (ERROR/WARNING/INFORMATIONAL) and
         ``rule-source`` (``metaschema``/``library``). These form a separate dimension reported by
         ``validation_status[&#x27;references&#x27;]`` and do **not** affect :attr:`is_valid`.</pre>
@@ -6172,6 +6350,29 @@ backward compatibility.</pre>
         Returns:
             Optional[dict]: A safe copy of the removal, or None on failure.</pre>
 </div>
+<div class="member" id="oscal.oscal_controls.Profile.add_document_id">
+<span class="badge method">method</span><code class="sig">def add_document_id(self, identifier: &#x27;str&#x27;, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[list]&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Profile.add_document_id" title="Link to this item">#</a>
+<pre class="doc">Append a ``metadata.document-ids`` entry.
+
+        ``identifier`` is required; ``scheme`` is optional. Both are validated against
+        their datatypes AS DEFINED IN THE METASCHEMA for this document&#x27;s OSCAL version
+        (``identifier`` → the field&#x27;s datatype, e.g. ``string``: non-empty, no leading or
+        trailing whitespace; ``scheme`` → the flag&#x27;s datatype, e.g. ``uri``). Values are
+        stored exactly as given — nothing is trimmed or repaired.
+
+        A ``scheme`` of ``None`` or ``&quot;&quot;`` is omitted from the entry (an unscoped
+        identifier). An entry whose ``(scheme, identifier)`` pair already exists is
+        rejected: OSCAL requires that pair to be unique.
+
+        Args:
+            identifier (str, required): The document identifier.
+            scheme (str | None, optional): The identifier scheme URI.
+
+        Returns:
+            Optional[list]: A safe copy of the updated ``document-ids`` (see
+                :meth:`document_ids`), or None when rejected (bad argument, failed datatype,
+                duplicate pair, metaschema index unavailable, or content not mutable).</pre>
+</div>
 <div class="member" id="oscal.oscal_controls.Profile.add_import">
 <span class="badge method">method</span><code class="sig">def add_import(self, href: &#x27;str&#x27;, uuid: &#x27;str&#x27; = &#x27;&#x27;, title: &#x27;str&#x27; = &#x27;&#x27;, description: &#x27;str&#x27; = &#x27;&#x27;, props: &#x27;list&#x27; = [], version: &#x27;str&#x27; = &#x27;&#x27;, remarks: &#x27;str&#x27; = &#x27;&#x27;, *, include_all: &#x27;bool&#x27; = False) -&gt; &#x27;ImportResult&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Profile.add_import" title="Link to this item">#</a>
 <pre class="doc">Add a first-level import to this document, backed by a back-matter resource.
@@ -6308,6 +6509,41 @@ backward compatibility.</pre>
 
         Returns:
             Optional[dict]: A safe copy of the control, or None if not found.</pre>
+</div>
+<div class="member" id="oscal.oscal_controls.Profile.document_id">
+<span class="badge method">method</span><code class="sig">def document_id(self, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[str]&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Profile.document_id" title="Link to this item">#</a>
+<pre class="doc">Return the ``identifier`` of the ``metadata.document-ids`` entry for *scheme*.
+
+        Matching is an exact string comparison on ``scheme``. Pass ``None`` (the default)
+        to get the identifier of an entry that has NO ``scheme``. Entries without an
+        ``identifier`` are ignored.
+
+        OSCAL&#x27;s uniqueness rule for ``document-id`` keys on the ``(scheme, identifier)``
+        PAIR, not on ``scheme`` alone, so several identifiers may legitimately share one
+        scheme. When more than one matches, the first in document order is returned and a
+        warning is logged; use :meth:`document_ids` to see them all.
+
+        Args:
+            scheme (str | None, optional): The scheme URI to look up, or ``None`` for an
+                unscoped identifier.
+
+        Returns:
+            Optional[str]: The identifier, or None when nothing matches or *scheme* is not
+                a non-empty string / None.</pre>
+</div>
+<div class="member" id="oscal.oscal_controls.Profile.document_ids">
+<span class="badge method">method</span><code class="sig">def document_ids(self) -&gt; &#x27;list&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Profile.document_ids" title="Link to this item">#</a>
+<pre class="doc">Every ``metadata.document-ids`` entry of THIS document, as safe copies.
+
+        Entries are returned as stored, in document order: ``{&quot;scheme&quot;: &lt;uri&gt;,
+        &quot;identifier&quot;: &lt;str&gt;}``. ``scheme`` is optional in OSCAL, so an entry may lack it
+        (an unscoped identifier). An entry missing ``identifier`` (structurally required,
+        but tolerated on load) is still listed, so callers see exactly what the document
+        holds. Document identifiers describe this document only, so imports are never
+        consulted.
+
+        Returns:
+            list[dict]: Detached copies (possibly empty).</pre>
 </div>
 <div class="member" id="oscal.oscal_controls.Profile.dump">
 <span class="badge method">method</span><code class="sig">def dump(self, filename: &#x27;str&#x27; = &#x27;&#x27;, format: &#x27;str&#x27; = &#x27;&#x27;, pretty_print: &#x27;bool&#x27; = False) -&gt; &#x27;bool&#x27;</code><a class="anchor" href="#oscal.oscal_controls.Profile.dump" title="Link to this item">#</a>
@@ -7153,7 +7389,8 @@ backward compatibility.</pre>
 <div class="member" id="oscal.oscal_controls.Profile.reference_findings">
 <span class="badge property">property</span><code class="sig">property reference_findings</code><a class="anchor" href="#oscal.oscal_controls.Profile.reference_findings" title="Link to this item">#</a>
 <pre class="doc">list[dict]: Phase-3 referential-integrity / uniqueness findings from the most recent
-        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` subset of
+        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` /
+        ``unevaluable-key`` subset of
         :attr:`validation_errors`. Each carries ``level`` (ERROR/WARNING/INFORMATIONAL) and
         ``rule-source`` (``metaschema``/``library``). These form a separate dimension reported by
         ``validation_status[&#x27;references&#x27;]`` and do **not** affect :attr:`is_valid`.</pre>
@@ -8109,6 +8346,29 @@ Module constants:
         See :meth:`_collect_in_scope` for ``include_imports``, the ``source-document``
         annotation, and de-duplication (first-wins by ``uuid``).</pre>
 </div>
+<div class="member" id="oscal.oscal_implementation.ComponentDefinition.add_document_id">
+<span class="badge method">method</span><code class="sig">def add_document_id(self, identifier: &#x27;str&#x27;, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[list]&#x27;</code><a class="anchor" href="#oscal.oscal_implementation.ComponentDefinition.add_document_id" title="Link to this item">#</a>
+<pre class="doc">Append a ``metadata.document-ids`` entry.
+
+        ``identifier`` is required; ``scheme`` is optional. Both are validated against
+        their datatypes AS DEFINED IN THE METASCHEMA for this document&#x27;s OSCAL version
+        (``identifier`` → the field&#x27;s datatype, e.g. ``string``: non-empty, no leading or
+        trailing whitespace; ``scheme`` → the flag&#x27;s datatype, e.g. ``uri``). Values are
+        stored exactly as given — nothing is trimmed or repaired.
+
+        A ``scheme`` of ``None`` or ``&quot;&quot;`` is omitted from the entry (an unscoped
+        identifier). An entry whose ``(scheme, identifier)`` pair already exists is
+        rejected: OSCAL requires that pair to be unique.
+
+        Args:
+            identifier (str, required): The document identifier.
+            scheme (str | None, optional): The identifier scheme URI.
+
+        Returns:
+            Optional[list]: A safe copy of the updated ``document-ids`` (see
+                :meth:`document_ids`), or None when rejected (bad argument, failed datatype,
+                duplicate pair, metaschema index unavailable, or content not mutable).</pre>
+</div>
 <div class="member" id="oscal.oscal_implementation.ComponentDefinition.add_import">
 <span class="badge method">method</span><code class="sig">def add_import(self, href: &#x27;str&#x27;, uuid: &#x27;str&#x27; = &#x27;&#x27;, title: &#x27;str&#x27; = &#x27;&#x27;, description: &#x27;str&#x27; = &#x27;&#x27;, props: &#x27;list&#x27; = [], version: &#x27;str&#x27; = &#x27;&#x27;, remarks: &#x27;str&#x27; = &#x27;&#x27;, *, include_all: &#x27;bool&#x27; = False) -&gt; &#x27;ImportResult&#x27;</code><a class="anchor" href="#oscal.oscal_implementation.ComponentDefinition.add_import" title="Link to this item">#</a>
 <pre class="doc">Add a first-level import to this document, backed by a back-matter resource.
@@ -8337,6 +8597,41 @@ Module constants:
             Optional[dict]: A safe copy of the control-implementation with each
                 implemented-requirement&#x27;s ``control`` inserted, or None when no
                 control-implementation has that uuid.</pre>
+</div>
+<div class="member" id="oscal.oscal_implementation.ComponentDefinition.document_id">
+<span class="badge method">method</span><code class="sig">def document_id(self, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[str]&#x27;</code><a class="anchor" href="#oscal.oscal_implementation.ComponentDefinition.document_id" title="Link to this item">#</a>
+<pre class="doc">Return the ``identifier`` of the ``metadata.document-ids`` entry for *scheme*.
+
+        Matching is an exact string comparison on ``scheme``. Pass ``None`` (the default)
+        to get the identifier of an entry that has NO ``scheme``. Entries without an
+        ``identifier`` are ignored.
+
+        OSCAL&#x27;s uniqueness rule for ``document-id`` keys on the ``(scheme, identifier)``
+        PAIR, not on ``scheme`` alone, so several identifiers may legitimately share one
+        scheme. When more than one matches, the first in document order is returned and a
+        warning is logged; use :meth:`document_ids` to see them all.
+
+        Args:
+            scheme (str | None, optional): The scheme URI to look up, or ``None`` for an
+                unscoped identifier.
+
+        Returns:
+            Optional[str]: The identifier, or None when nothing matches or *scheme* is not
+                a non-empty string / None.</pre>
+</div>
+<div class="member" id="oscal.oscal_implementation.ComponentDefinition.document_ids">
+<span class="badge method">method</span><code class="sig">def document_ids(self) -&gt; &#x27;list&#x27;</code><a class="anchor" href="#oscal.oscal_implementation.ComponentDefinition.document_ids" title="Link to this item">#</a>
+<pre class="doc">Every ``metadata.document-ids`` entry of THIS document, as safe copies.
+
+        Entries are returned as stored, in document order: ``{&quot;scheme&quot;: &lt;uri&gt;,
+        &quot;identifier&quot;: &lt;str&gt;}``. ``scheme`` is optional in OSCAL, so an entry may lack it
+        (an unscoped identifier). An entry missing ``identifier`` (structurally required,
+        but tolerated on load) is still listed, so callers see exactly what the document
+        holds. Document identifiers describe this document only, so imports are never
+        consulted.
+
+        Returns:
+            list[dict]: Detached copies (possibly empty).</pre>
 </div>
 <div class="member" id="oscal.oscal_implementation.ComponentDefinition.dump">
 <span class="badge method">method</span><code class="sig">def dump(self, filename: &#x27;str&#x27; = &#x27;&#x27;, format: &#x27;str&#x27; = &#x27;&#x27;, pretty_print: &#x27;bool&#x27; = False) -&gt; &#x27;bool&#x27;</code><a class="anchor" href="#oscal.oscal_implementation.ComponentDefinition.dump" title="Link to this item">#</a>
@@ -9073,7 +9368,8 @@ Module constants:
 <div class="member" id="oscal.oscal_implementation.ComponentDefinition.reference_findings">
 <span class="badge property">property</span><code class="sig">property reference_findings</code><a class="anchor" href="#oscal.oscal_implementation.ComponentDefinition.reference_findings" title="Link to this item">#</a>
 <pre class="doc">list[dict]: Phase-3 referential-integrity / uniqueness findings from the most recent
-        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` subset of
+        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` /
+        ``unevaluable-key`` subset of
         :attr:`validation_errors`. Each carries ``level`` (ERROR/WARNING/INFORMATIONAL) and
         ``rule-source`` (``metaschema``/``library``). These form a separate dimension reported by
         ``validation_status[&#x27;references&#x27;]`` and do **not** affect :attr:`is_valid`.</pre>
@@ -9578,6 +9874,29 @@ Module constants:
             Optional[dict]: A safe copy of the new by-component, or None when the SSP has
                 no implemented-requirement with that uuid.</pre>
 </div>
+<div class="member" id="oscal.oscal_implementation.SSP.add_document_id">
+<span class="badge method">method</span><code class="sig">def add_document_id(self, identifier: &#x27;str&#x27;, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[list]&#x27;</code><a class="anchor" href="#oscal.oscal_implementation.SSP.add_document_id" title="Link to this item">#</a>
+<pre class="doc">Append a ``metadata.document-ids`` entry.
+
+        ``identifier`` is required; ``scheme`` is optional. Both are validated against
+        their datatypes AS DEFINED IN THE METASCHEMA for this document&#x27;s OSCAL version
+        (``identifier`` → the field&#x27;s datatype, e.g. ``string``: non-empty, no leading or
+        trailing whitespace; ``scheme`` → the flag&#x27;s datatype, e.g. ``uri``). Values are
+        stored exactly as given — nothing is trimmed or repaired.
+
+        A ``scheme`` of ``None`` or ``&quot;&quot;`` is omitted from the entry (an unscoped
+        identifier). An entry whose ``(scheme, identifier)`` pair already exists is
+        rejected: OSCAL requires that pair to be unique.
+
+        Args:
+            identifier (str, required): The document identifier.
+            scheme (str | None, optional): The identifier scheme URI.
+
+        Returns:
+            Optional[list]: A safe copy of the updated ``document-ids`` (see
+                :meth:`document_ids`), or None when rejected (bad argument, failed datatype,
+                duplicate pair, metaschema index unavailable, or content not mutable).</pre>
+</div>
 <div class="member" id="oscal.oscal_implementation.SSP.add_import">
 <span class="badge method">method</span><code class="sig">def add_import(self, href: &#x27;str&#x27;, uuid: &#x27;str&#x27; = &#x27;&#x27;, title: &#x27;str&#x27; = &#x27;&#x27;, description: &#x27;str&#x27; = &#x27;&#x27;, props: &#x27;list&#x27; = [], version: &#x27;str&#x27; = &#x27;&#x27;, remarks: &#x27;str&#x27; = &#x27;&#x27;, *, include_all: &#x27;bool&#x27; = False) -&gt; &#x27;ImportResult&#x27;</code><a class="anchor" href="#oscal.oscal_implementation.SSP.add_import" title="Link to this item">#</a>
 <pre class="doc">Add a first-level import to this document, backed by a back-matter resource.
@@ -9821,6 +10140,41 @@ Module constants:
 <pre class="doc">Return ``system-characteristics.data-flow`` as a safe copy, or None.
 
         See :meth:`_diagram_assembly` for the ``include_resources`` link-resource embedding.</pre>
+</div>
+<div class="member" id="oscal.oscal_implementation.SSP.document_id">
+<span class="badge method">method</span><code class="sig">def document_id(self, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[str]&#x27;</code><a class="anchor" href="#oscal.oscal_implementation.SSP.document_id" title="Link to this item">#</a>
+<pre class="doc">Return the ``identifier`` of the ``metadata.document-ids`` entry for *scheme*.
+
+        Matching is an exact string comparison on ``scheme``. Pass ``None`` (the default)
+        to get the identifier of an entry that has NO ``scheme``. Entries without an
+        ``identifier`` are ignored.
+
+        OSCAL&#x27;s uniqueness rule for ``document-id`` keys on the ``(scheme, identifier)``
+        PAIR, not on ``scheme`` alone, so several identifiers may legitimately share one
+        scheme. When more than one matches, the first in document order is returned and a
+        warning is logged; use :meth:`document_ids` to see them all.
+
+        Args:
+            scheme (str | None, optional): The scheme URI to look up, or ``None`` for an
+                unscoped identifier.
+
+        Returns:
+            Optional[str]: The identifier, or None when nothing matches or *scheme* is not
+                a non-empty string / None.</pre>
+</div>
+<div class="member" id="oscal.oscal_implementation.SSP.document_ids">
+<span class="badge method">method</span><code class="sig">def document_ids(self) -&gt; &#x27;list&#x27;</code><a class="anchor" href="#oscal.oscal_implementation.SSP.document_ids" title="Link to this item">#</a>
+<pre class="doc">Every ``metadata.document-ids`` entry of THIS document, as safe copies.
+
+        Entries are returned as stored, in document order: ``{&quot;scheme&quot;: &lt;uri&gt;,
+        &quot;identifier&quot;: &lt;str&gt;}``. ``scheme`` is optional in OSCAL, so an entry may lack it
+        (an unscoped identifier). An entry missing ``identifier`` (structurally required,
+        but tolerated on load) is still listed, so callers see exactly what the document
+        holds. Document identifiers describe this document only, so imports are never
+        consulted.
+
+        Returns:
+            list[dict]: Detached copies (possibly empty).</pre>
 </div>
 <div class="member" id="oscal.oscal_implementation.SSP.dump">
 <span class="badge method">method</span><code class="sig">def dump(self, filename: &#x27;str&#x27; = &#x27;&#x27;, format: &#x27;str&#x27; = &#x27;&#x27;, pretty_print: &#x27;bool&#x27; = False) -&gt; &#x27;bool&#x27;</code><a class="anchor" href="#oscal.oscal_implementation.SSP.dump" title="Link to this item">#</a>
@@ -10598,7 +10952,8 @@ Module constants:
 <div class="member" id="oscal.oscal_implementation.SSP.reference_findings">
 <span class="badge property">property</span><code class="sig">property reference_findings</code><a class="anchor" href="#oscal.oscal_implementation.SSP.reference_findings" title="Link to this item">#</a>
 <pre class="doc">list[dict]: Phase-3 referential-integrity / uniqueness findings from the most recent
-        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` subset of
+        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` /
+        ``unevaluable-key`` subset of
         :attr:`validation_errors`. Each carries ``level`` (ERROR/WARNING/INFORMATIONAL) and
         ``rule-source`` (``metaschema``/``library``). These form a separate dimension reported by
         ``validation_status[&#x27;references&#x27;]`` and do **not** affect :attr:`is_valid`.</pre>
@@ -11158,6 +11513,29 @@ Module constants:
         See :meth:`_collect_in_scope` for ``include_imports``, the ``source-document``
         annotation, and de-duplication (first-wins by ``uuid``).</pre>
 </div>
+<div class="member" id="oscal.oscal_assessment.AssessmentPlan.add_document_id">
+<span class="badge method">method</span><code class="sig">def add_document_id(self, identifier: &#x27;str&#x27;, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[list]&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentPlan.add_document_id" title="Link to this item">#</a>
+<pre class="doc">Append a ``metadata.document-ids`` entry.
+
+        ``identifier`` is required; ``scheme`` is optional. Both are validated against
+        their datatypes AS DEFINED IN THE METASCHEMA for this document&#x27;s OSCAL version
+        (``identifier`` → the field&#x27;s datatype, e.g. ``string``: non-empty, no leading or
+        trailing whitespace; ``scheme`` → the flag&#x27;s datatype, e.g. ``uri``). Values are
+        stored exactly as given — nothing is trimmed or repaired.
+
+        A ``scheme`` of ``None`` or ``&quot;&quot;`` is omitted from the entry (an unscoped
+        identifier). An entry whose ``(scheme, identifier)`` pair already exists is
+        rejected: OSCAL requires that pair to be unique.
+
+        Args:
+            identifier (str, required): The document identifier.
+            scheme (str | None, optional): The identifier scheme URI.
+
+        Returns:
+            Optional[list]: A safe copy of the updated ``document-ids`` (see
+                :meth:`document_ids`), or None when rejected (bad argument, failed datatype,
+                duplicate pair, metaschema index unavailable, or content not mutable).</pre>
+</div>
 <div class="member" id="oscal.oscal_assessment.AssessmentPlan.add_import">
 <span class="badge method">method</span><code class="sig">def add_import(self, href: &#x27;str&#x27;, uuid: &#x27;str&#x27; = &#x27;&#x27;, title: &#x27;str&#x27; = &#x27;&#x27;, description: &#x27;str&#x27; = &#x27;&#x27;, props: &#x27;list&#x27; = [], version: &#x27;str&#x27; = &#x27;&#x27;, remarks: &#x27;str&#x27; = &#x27;&#x27;, *, include_all: &#x27;bool&#x27; = False) -&gt; &#x27;ImportResult&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentPlan.add_import" title="Link to this item">#</a>
 <pre class="doc">Add a first-level import to this document, backed by a back-matter resource.
@@ -11232,6 +11610,41 @@ Module constants:
 
         Returns:
             dict | None: The newly created resource dict, or None on failure.</pre>
+</div>
+<div class="member" id="oscal.oscal_assessment.AssessmentPlan.document_id">
+<span class="badge method">method</span><code class="sig">def document_id(self, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[str]&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentPlan.document_id" title="Link to this item">#</a>
+<pre class="doc">Return the ``identifier`` of the ``metadata.document-ids`` entry for *scheme*.
+
+        Matching is an exact string comparison on ``scheme``. Pass ``None`` (the default)
+        to get the identifier of an entry that has NO ``scheme``. Entries without an
+        ``identifier`` are ignored.
+
+        OSCAL&#x27;s uniqueness rule for ``document-id`` keys on the ``(scheme, identifier)``
+        PAIR, not on ``scheme`` alone, so several identifiers may legitimately share one
+        scheme. When more than one matches, the first in document order is returned and a
+        warning is logged; use :meth:`document_ids` to see them all.
+
+        Args:
+            scheme (str | None, optional): The scheme URI to look up, or ``None`` for an
+                unscoped identifier.
+
+        Returns:
+            Optional[str]: The identifier, or None when nothing matches or *scheme* is not
+                a non-empty string / None.</pre>
+</div>
+<div class="member" id="oscal.oscal_assessment.AssessmentPlan.document_ids">
+<span class="badge method">method</span><code class="sig">def document_ids(self) -&gt; &#x27;list&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentPlan.document_ids" title="Link to this item">#</a>
+<pre class="doc">Every ``metadata.document-ids`` entry of THIS document, as safe copies.
+
+        Entries are returned as stored, in document order: ``{&quot;scheme&quot;: &lt;uri&gt;,
+        &quot;identifier&quot;: &lt;str&gt;}``. ``scheme`` is optional in OSCAL, so an entry may lack it
+        (an unscoped identifier). An entry missing ``identifier`` (structurally required,
+        but tolerated on load) is still listed, so callers see exactly what the document
+        holds. Document identifiers describe this document only, so imports are never
+        consulted.
+
+        Returns:
+            list[dict]: Detached copies (possibly empty).</pre>
 </div>
 <div class="member" id="oscal.oscal_assessment.AssessmentPlan.dump">
 <span class="badge method">method</span><code class="sig">def dump(self, filename: &#x27;str&#x27; = &#x27;&#x27;, format: &#x27;str&#x27; = &#x27;&#x27;, pretty_print: &#x27;bool&#x27; = False) -&gt; &#x27;bool&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentPlan.dump" title="Link to this item">#</a>
@@ -11916,7 +12329,8 @@ Module constants:
 <div class="member" id="oscal.oscal_assessment.AssessmentPlan.reference_findings">
 <span class="badge property">property</span><code class="sig">property reference_findings</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentPlan.reference_findings" title="Link to this item">#</a>
 <pre class="doc">list[dict]: Phase-3 referential-integrity / uniqueness findings from the most recent
-        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` subset of
+        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` /
+        ``unevaluable-key`` subset of
         :attr:`validation_errors`. Each carries ``level`` (ERROR/WARNING/INFORMATIONAL) and
         ``rule-source`` (``metaschema``/``library``). These form a separate dimension reported by
         ``validation_status[&#x27;references&#x27;]`` and do **not** affect :attr:`is_valid`.</pre>
@@ -12377,6 +12791,29 @@ Module constants:
         See :meth:`_collect_in_scope` for ``include_imports``, the ``source-document``
         annotation, and de-duplication (first-wins by ``uuid``).</pre>
 </div>
+<div class="member" id="oscal.oscal_assessment.AssessmentResults.add_document_id">
+<span class="badge method">method</span><code class="sig">def add_document_id(self, identifier: &#x27;str&#x27;, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[list]&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentResults.add_document_id" title="Link to this item">#</a>
+<pre class="doc">Append a ``metadata.document-ids`` entry.
+
+        ``identifier`` is required; ``scheme`` is optional. Both are validated against
+        their datatypes AS DEFINED IN THE METASCHEMA for this document&#x27;s OSCAL version
+        (``identifier`` → the field&#x27;s datatype, e.g. ``string``: non-empty, no leading or
+        trailing whitespace; ``scheme`` → the flag&#x27;s datatype, e.g. ``uri``). Values are
+        stored exactly as given — nothing is trimmed or repaired.
+
+        A ``scheme`` of ``None`` or ``&quot;&quot;`` is omitted from the entry (an unscoped
+        identifier). An entry whose ``(scheme, identifier)`` pair already exists is
+        rejected: OSCAL requires that pair to be unique.
+
+        Args:
+            identifier (str, required): The document identifier.
+            scheme (str | None, optional): The identifier scheme URI.
+
+        Returns:
+            Optional[list]: A safe copy of the updated ``document-ids`` (see
+                :meth:`document_ids`), or None when rejected (bad argument, failed datatype,
+                duplicate pair, metaschema index unavailable, or content not mutable).</pre>
+</div>
 <div class="member" id="oscal.oscal_assessment.AssessmentResults.add_import">
 <span class="badge method">method</span><code class="sig">def add_import(self, href: &#x27;str&#x27;, uuid: &#x27;str&#x27; = &#x27;&#x27;, title: &#x27;str&#x27; = &#x27;&#x27;, description: &#x27;str&#x27; = &#x27;&#x27;, props: &#x27;list&#x27; = [], version: &#x27;str&#x27; = &#x27;&#x27;, remarks: &#x27;str&#x27; = &#x27;&#x27;, *, include_all: &#x27;bool&#x27; = False) -&gt; &#x27;ImportResult&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentResults.add_import" title="Link to this item">#</a>
 <pre class="doc">Add a first-level import to this document, backed by a back-matter resource.
@@ -12451,6 +12888,41 @@ Module constants:
 
         Returns:
             dict | None: The newly created resource dict, or None on failure.</pre>
+</div>
+<div class="member" id="oscal.oscal_assessment.AssessmentResults.document_id">
+<span class="badge method">method</span><code class="sig">def document_id(self, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[str]&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentResults.document_id" title="Link to this item">#</a>
+<pre class="doc">Return the ``identifier`` of the ``metadata.document-ids`` entry for *scheme*.
+
+        Matching is an exact string comparison on ``scheme``. Pass ``None`` (the default)
+        to get the identifier of an entry that has NO ``scheme``. Entries without an
+        ``identifier`` are ignored.
+
+        OSCAL&#x27;s uniqueness rule for ``document-id`` keys on the ``(scheme, identifier)``
+        PAIR, not on ``scheme`` alone, so several identifiers may legitimately share one
+        scheme. When more than one matches, the first in document order is returned and a
+        warning is logged; use :meth:`document_ids` to see them all.
+
+        Args:
+            scheme (str | None, optional): The scheme URI to look up, or ``None`` for an
+                unscoped identifier.
+
+        Returns:
+            Optional[str]: The identifier, or None when nothing matches or *scheme* is not
+                a non-empty string / None.</pre>
+</div>
+<div class="member" id="oscal.oscal_assessment.AssessmentResults.document_ids">
+<span class="badge method">method</span><code class="sig">def document_ids(self) -&gt; &#x27;list&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentResults.document_ids" title="Link to this item">#</a>
+<pre class="doc">Every ``metadata.document-ids`` entry of THIS document, as safe copies.
+
+        Entries are returned as stored, in document order: ``{&quot;scheme&quot;: &lt;uri&gt;,
+        &quot;identifier&quot;: &lt;str&gt;}``. ``scheme`` is optional in OSCAL, so an entry may lack it
+        (an unscoped identifier). An entry missing ``identifier`` (structurally required,
+        but tolerated on load) is still listed, so callers see exactly what the document
+        holds. Document identifiers describe this document only, so imports are never
+        consulted.
+
+        Returns:
+            list[dict]: Detached copies (possibly empty).</pre>
 </div>
 <div class="member" id="oscal.oscal_assessment.AssessmentResults.dump">
 <span class="badge method">method</span><code class="sig">def dump(self, filename: &#x27;str&#x27; = &#x27;&#x27;, format: &#x27;str&#x27; = &#x27;&#x27;, pretty_print: &#x27;bool&#x27; = False) -&gt; &#x27;bool&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentResults.dump" title="Link to this item">#</a>
@@ -13135,7 +13607,8 @@ Module constants:
 <div class="member" id="oscal.oscal_assessment.AssessmentResults.reference_findings">
 <span class="badge property">property</span><code class="sig">property reference_findings</code><a class="anchor" href="#oscal.oscal_assessment.AssessmentResults.reference_findings" title="Link to this item">#</a>
 <pre class="doc">list[dict]: Phase-3 referential-integrity / uniqueness findings from the most recent
-        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` subset of
+        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` /
+        ``unevaluable-key`` subset of
         :attr:`validation_errors`. Each carries ``level`` (ERROR/WARNING/INFORMATIONAL) and
         ``rule-source`` (``metaschema``/``library``). These form a separate dimension reported by
         ``validation_status[&#x27;references&#x27;]`` and do **not** affect :attr:`is_valid`.</pre>
@@ -13596,6 +14069,29 @@ Module constants:
         See :meth:`_collect_in_scope` for ``include_imports``, the ``source-document``
         annotation, and de-duplication (first-wins by ``uuid``).</pre>
 </div>
+<div class="member" id="oscal.oscal_assessment.POAM.add_document_id">
+<span class="badge method">method</span><code class="sig">def add_document_id(self, identifier: &#x27;str&#x27;, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[list]&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.POAM.add_document_id" title="Link to this item">#</a>
+<pre class="doc">Append a ``metadata.document-ids`` entry.
+
+        ``identifier`` is required; ``scheme`` is optional. Both are validated against
+        their datatypes AS DEFINED IN THE METASCHEMA for this document&#x27;s OSCAL version
+        (``identifier`` → the field&#x27;s datatype, e.g. ``string``: non-empty, no leading or
+        trailing whitespace; ``scheme`` → the flag&#x27;s datatype, e.g. ``uri``). Values are
+        stored exactly as given — nothing is trimmed or repaired.
+
+        A ``scheme`` of ``None`` or ``&quot;&quot;`` is omitted from the entry (an unscoped
+        identifier). An entry whose ``(scheme, identifier)`` pair already exists is
+        rejected: OSCAL requires that pair to be unique.
+
+        Args:
+            identifier (str, required): The document identifier.
+            scheme (str | None, optional): The identifier scheme URI.
+
+        Returns:
+            Optional[list]: A safe copy of the updated ``document-ids`` (see
+                :meth:`document_ids`), or None when rejected (bad argument, failed datatype,
+                duplicate pair, metaschema index unavailable, or content not mutable).</pre>
+</div>
 <div class="member" id="oscal.oscal_assessment.POAM.add_import">
 <span class="badge method">method</span><code class="sig">def add_import(self, href: &#x27;str&#x27;, uuid: &#x27;str&#x27; = &#x27;&#x27;, title: &#x27;str&#x27; = &#x27;&#x27;, description: &#x27;str&#x27; = &#x27;&#x27;, props: &#x27;list&#x27; = [], version: &#x27;str&#x27; = &#x27;&#x27;, remarks: &#x27;str&#x27; = &#x27;&#x27;, *, include_all: &#x27;bool&#x27; = False) -&gt; &#x27;ImportResult&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.POAM.add_import" title="Link to this item">#</a>
 <pre class="doc">Add a first-level import to this document, backed by a back-matter resource.
@@ -13670,6 +14166,41 @@ Module constants:
 
         Returns:
             dict | None: The newly created resource dict, or None on failure.</pre>
+</div>
+<div class="member" id="oscal.oscal_assessment.POAM.document_id">
+<span class="badge method">method</span><code class="sig">def document_id(self, scheme: &#x27;Optional[str]&#x27; = None) -&gt; &#x27;Optional[str]&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.POAM.document_id" title="Link to this item">#</a>
+<pre class="doc">Return the ``identifier`` of the ``metadata.document-ids`` entry for *scheme*.
+
+        Matching is an exact string comparison on ``scheme``. Pass ``None`` (the default)
+        to get the identifier of an entry that has NO ``scheme``. Entries without an
+        ``identifier`` are ignored.
+
+        OSCAL&#x27;s uniqueness rule for ``document-id`` keys on the ``(scheme, identifier)``
+        PAIR, not on ``scheme`` alone, so several identifiers may legitimately share one
+        scheme. When more than one matches, the first in document order is returned and a
+        warning is logged; use :meth:`document_ids` to see them all.
+
+        Args:
+            scheme (str | None, optional): The scheme URI to look up, or ``None`` for an
+                unscoped identifier.
+
+        Returns:
+            Optional[str]: The identifier, or None when nothing matches or *scheme* is not
+                a non-empty string / None.</pre>
+</div>
+<div class="member" id="oscal.oscal_assessment.POAM.document_ids">
+<span class="badge method">method</span><code class="sig">def document_ids(self) -&gt; &#x27;list&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.POAM.document_ids" title="Link to this item">#</a>
+<pre class="doc">Every ``metadata.document-ids`` entry of THIS document, as safe copies.
+
+        Entries are returned as stored, in document order: ``{&quot;scheme&quot;: &lt;uri&gt;,
+        &quot;identifier&quot;: &lt;str&gt;}``. ``scheme`` is optional in OSCAL, so an entry may lack it
+        (an unscoped identifier). An entry missing ``identifier`` (structurally required,
+        but tolerated on load) is still listed, so callers see exactly what the document
+        holds. Document identifiers describe this document only, so imports are never
+        consulted.
+
+        Returns:
+            list[dict]: Detached copies (possibly empty).</pre>
 </div>
 <div class="member" id="oscal.oscal_assessment.POAM.dump">
 <span class="badge method">method</span><code class="sig">def dump(self, filename: &#x27;str&#x27; = &#x27;&#x27;, format: &#x27;str&#x27; = &#x27;&#x27;, pretty_print: &#x27;bool&#x27; = False) -&gt; &#x27;bool&#x27;</code><a class="anchor" href="#oscal.oscal_assessment.POAM.dump" title="Link to this item">#</a>
@@ -14354,7 +14885,8 @@ Module constants:
 <div class="member" id="oscal.oscal_assessment.POAM.reference_findings">
 <span class="badge property">property</span><code class="sig">property reference_findings</code><a class="anchor" href="#oscal.oscal_assessment.POAM.reference_findings" title="Link to this item">#</a>
 <pre class="doc">list[dict]: Phase-3 referential-integrity / uniqueness findings from the most recent
-        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` subset of
+        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` /
+        ``unevaluable-key`` subset of
         :attr:`validation_errors`. Each carries ``level`` (ERROR/WARNING/INFORMATIONAL) and
         ``rule-source`` (``metaschema``/``library``). These form a separate dimension reported by
         ``validation_status[&#x27;references&#x27;]`` and do **not** affect :attr:`is_valid`.</pre>
