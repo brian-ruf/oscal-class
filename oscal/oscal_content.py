@@ -272,7 +272,7 @@ _OSCAL_NS = "http://csrc.nist.gov/ns/oscal" # OSCAL default namespace for props,
 # ``oscal_import_nonblocking_errors`` memory note. Tune via ``OSCAL.import_nonblocking_error_types``.
 IMPORT_NONBLOCKING_ERROR_TYPES: frozenset = frozenset(
     {"allowed-values", "invalid-type", "matches", "has-cardinality", "constraint-violation",
-     "unresolved-reference", "duplicate-key"})
+     "unresolved-reference", "duplicate-key", "unevaluable-key"})
 
 
 # Ordering (most-actionable first) used to roll several per-attempt ``ImportFailureCode``s up
@@ -634,6 +634,30 @@ def _apply_matches(value: str, regex: str | None, datatype: str | None,
             err["expected"]["via"] = "matches"
             return err
     return None
+
+
+def _field_declares_flags(node: dict) -> bool:
+    """Whether a metaschema index *node* declares flag children.
+
+    A FIELD that declares flags is always a JSON object (``{<value-key>: value, ...flags}``),
+    even when no flag is present on a given instance; a field without flags is a bare
+    scalar in JSON.
+    """
+    return any(isinstance(c, dict) and c.get("structure-type") == "flag"
+               for c in node.get("children") or [])
+
+
+def _field_value_key(node: dict) -> str | None:
+    """The JSON key that carries a flagged FIELD's value, or None when it is keyed by a
+    flag (``json-value-key-flag``) or *node* is not a field. Metaschema's default key is
+    ``STRVALUE`` when a flagged field declares neither."""
+    if node.get("structure-type") != "field":
+        return None
+    if node.get("json-value-key"):
+        return node["json-value-key"]
+    if node.get("json-value-key-flag"):
+        return None
+    return "STRVALUE" if _field_declares_flags(node) else None
 
 
 def _find_child_index(node: dict, elem: str) -> dict | None:
@@ -1750,12 +1774,14 @@ class OSCAL:
     @property
     def reference_findings(self) -> list[dict]:
         """list[dict]: Phase-3 referential-integrity / uniqueness findings from the most recent
-        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` subset of
+        :meth:`validate` — the ``unresolved-reference`` / ``duplicate-key`` /
+        ``unevaluable-key`` subset of
         :attr:`validation_errors`. Each carries ``level`` (ERROR/WARNING/INFORMATIONAL) and
         ``rule-source`` (``metaschema``/``library``). These form a separate dimension reported by
         ``validation_status['references']`` and do **not** affect :attr:`is_valid`."""
         return [e for e in self.validation_errors
-                if e.get("error-type") in ("unresolved-reference", "duplicate-key")]
+                if e.get("error-type") in ("unresolved-reference", "duplicate-key",
+                                           "unevaluable-key")]
 
     # -------------------------------------------------------------------------
     @property
@@ -4254,7 +4280,8 @@ class OSCAL:
         reference_findings = self._eval_references(model_instance, model_nodes, f"/{self.model}")
         errors.extend(reference_findings)
 
-        struct_errors      = [e for e in errors if e["error-type"] == "missing-required"]
+        struct_errors      = [e for e in errors
+                              if e["error-type"] in ("missing-required", "invalid-structure")]
         dtype_errors       = [e for e in errors if e["error-type"] == "invalid-type"]
         av_errors          = [e for e in errors if e["error-type"] == "allowed-values"]
         cardinality_errors = [e for e in errors if e["error-type"] == "cardinality"]
@@ -4531,19 +4558,111 @@ class OSCAL:
     # Phase 3 — JSON-native referential integrity + uniqueness
     # -------------------------------------------------------------------------
     @staticmethod
-    def _ref_key_tuple(idx: dict, item: Any, key_steps: list) -> tuple | None:
+    def _key_part_optional(idx: dict | None, steps: list) -> bool | None:
+        """Whether a key-field path is OPTIONAL in the metaschema (any step min-occurs 0).
+
+        ``self`` (a field's own value) is always required. Returns None when the index
+        cannot answer (no index node for a step)."""
+        node = idx
+        optional = False
+        for st in steps:
+            kind = st.get("kind")
+            if kind == "self":
+                continue
+            if not isinstance(node, dict):
+                return None
+            if kind == "flag":
+                flag = next((c for c in node.get("children") or []
+                             if isinstance(c, dict) and c.get("structure-type") == "flag"
+                             and (c.get("use-name") or c.get("name")) == st.get("flag")), None)
+                if flag is None:
+                    return None
+                optional = optional or flag.get("min-occurs") != "1"
+                node = None
+            else:
+                child = _find_child_index(node, st.get("elem", ""))
+                if child is None:
+                    return None
+                optional = optional or (child.get("min-occurs") or "0") == "0"
+                node = child
+        return optional
+
+    @staticmethod
+    def _ref_key_tuple(idx: dict, item: Any, key_steps: list,
+                       rule_id: str | None = None, expand_multi: bool = False) -> tuple:
         """Resolve a referential key tuple (one component per ``<key-field>``) from *item*.
 
-        Each key-field must resolve to exactly one scalar; returns ``None`` when any key-field
-        is missing or multi-valued (the node is then skipped — never a false positive)."""
+        Returns ``(status, payload)``:
+
+        * ``("ok", key_tuple)`` — every key-field yielded exactly one usable value.
+        * ``("n/a", None)`` — a SINGLE-part key whose (optional) key-field is absent: the
+          item does not participate in the rule (e.g. a prop with no ``uuid`` is outside a
+          uuid uniqueness rule). Not a failure, so no finding.
+        * ``("multi", [key_tuple, ...])`` — only with *expand_multi* on a single-part key
+          whose key-field yields several values (``index-has-key`` on ``party-uuid``: EACH
+          referenced value must resolve).
+        * ``("unusable", reason)`` — the item's data cannot form a key (a required part is
+          missing, a part resolves to several values or to a non-scalar). The caller emits
+          an ``unevaluable-key`` finding — a handled rule never skips an item silently.
+
+        Value resolution: a ``self`` step on a FIELD in object form reads its JSON value
+        key (``document-id`` → ``identifier``); a bare scalar item is its own value.
+
+        Composite keys (more than one key-field): an absent OPTIONAL part is treated as the
+        empty string, so e.g. two ``document-id`` entries with no ``scheme`` and the same
+        identifier are duplicates. Non-string scalar parts are normalized with ``str()``
+        and logged as an application warning (composite keys are compared as strings).
+        """
+        composite = len(key_steps) > 1
         parts: list[str] = []
         for steps in key_steps:
-            vals = [v for v in _resolve_test_path(idx, item, steps)
-                    if isinstance(v, (str, int, float, bool))]
-            if len(vals) != 1:
-                return None
-            parts.append(str(vals[0]))
-        return tuple(parts)
+            if isinstance(item, dict):
+                pairs = _resolve_path_pairs(idx, item, steps)
+            elif all(st.get("kind") == "self" for st in steps):
+                pairs = [(idx, item)]                       # bare-scalar field value
+            else:
+                pairs = []
+            vals: list = []
+            for nidx, v in pairs:
+                if isinstance(v, dict):
+                    vkey = _field_value_key(nidx) if isinstance(nidx, dict) else None
+                    if vkey is None:
+                        return ("unusable", "key-field resolves to an object, not a value")
+                    if vkey not in v:
+                        continue                            # value missing: treated as absent
+                    v = v[vkey]
+                vals.append(v)
+            label = "/".join(st.get("flag") and f"@{st['flag']}" or st.get("elem") or "."
+                             for st in steps)
+            if not vals:
+                optional = OSCAL._key_part_optional(idx, steps)
+                if optional and composite:
+                    parts.append("")
+                    continue
+                if optional:
+                    return ("n/a", None)
+                if optional is None:
+                    logger.warning(f"references: cannot determine whether key-field '{label}' "
+                                   f"of rule '{rule_id}' is optional; treating as required.")
+                return ("unusable", f"required key-field '{label}' is missing")
+            if len(vals) > 1 and not (expand_multi and not composite):
+                return ("unusable", f"key-field '{label}' resolves to {len(vals)} values")
+            normalized: list[str] = []
+            for v in vals:
+                if isinstance(v, str):
+                    normalized.append(v)
+                elif isinstance(v, (int, float, bool)):
+                    logger.warning(f"references: rule '{rule_id}' key-field '{label}' holds "
+                                   f"non-string data ({type(v).__name__} {v!r}); comparing "
+                                   f"as string.")
+                    normalized.append(str(v))
+                else:
+                    return ("unusable",
+                            f"key-field '{label}' is a {type(v).__name__}, not a value")
+            if len(normalized) > 1:
+                return ("multi", [(v,) for v in normalized])
+            parts.append(normalized[0])
+        return ("ok", tuple(parts))
 
     def _walk_reference_specs(self, node: dict, instance: Any, location: str,
                               named_index: dict, pending: list, findings: list) -> None:
@@ -4565,15 +4684,35 @@ class OSCAL:
             if not spec:
                 continue
             family = spec.get("family")
+            if family == "index":
+                # Register the index even when it ends up EMPTY, so an index-has-key against
+                # it reports unresolved references instead of being skipped.
+                named_index.setdefault(spec.get("name"), set())
             target_pairs = _resolve_path_pairs(node, instance, spec["target"])
             local_seen: dict = {}
             for i, (tidx, titem) in enumerate(target_pairs):
-                if not isinstance(titem, dict):
-                    continue
-                key = self._ref_key_tuple(tidx, titem, spec["keys"])
-                if key is None:
-                    continue
                 loc = f"{location}[{i}]"
+                status, key = self._ref_key_tuple(tidx, titem, spec["keys"], con.get("id"),
+                                                  expand_multi=(family == "index-has-key"))
+                if status == "n/a":
+                    continue
+                if status == "multi":
+                    for k in key:
+                        pending.append((spec.get("name"), k, loc, con))
+                    continue
+                if status == "unusable":
+                    findings.append({
+                        "error-type":  "unevaluable-key",
+                        "level":       con.get("level", "ERROR"),
+                        "rule-source": "metaschema",
+                        "rule-id":     con.get("id"),
+                        "location":    loc,
+                        "field":       con.get("target"),
+                        "value":       None,
+                        "identifier":  None,
+                        "detail":      (f"{family} rule could not evaluate this item: {key}"),
+                    })
+                    continue
                 if family == "index":
                     named_index.setdefault(spec.get("name"), set()).add(key)
                 elif family == "index-has-key":
@@ -4586,7 +4725,8 @@ class OSCAL:
                             "rule-source":   "metaschema",
                             "rule-id":       con.get("id"),
                             "location":      loc,
-                            "field":         ",".join(f.get("flag", f.get("elem", "?"))
+                            "field":         ",".join(("@" + f["flag"]) if f.get("flag")
+                                                      else f.get("elem") or "."
                                                       for s in spec["keys"] for f in s[-1:]),
                             "value":         ",".join(key),
                             "identifier":    ",".join(key),
@@ -4628,10 +4768,17 @@ class OSCAL:
         pending: list = []
         self._walk_reference_specs(model_nodes, model_instance, base_location,
                               named_index, pending, findings)
-        # index-has-key: the referenced value must exist in its named index. Skip when no
-        # simple `index` populated that name (all its definitions were complex → Phase 4).
+        # index-has-key: the referenced value must exist in its named index. When no simple
+        # `index` defined that name (all its definitions are complex → Phase 4) the rule
+        # cannot perform its function here: that is an application warning, not a finding.
+        warned: set = set()
         for name, key, loc, con in pending:
             if name not in named_index:
+                if name not in warned:
+                    warned.add(name)
+                    logger.warning(f"references: index-has-key rule '{con.get('id')}' targets "
+                                   f"index '{name}', which has no evaluable definition; its "
+                                   f"references are not checked.")
                 continue
             if key not in named_index[name]:
                 findings.append({
@@ -4678,7 +4825,10 @@ class OSCAL:
             }
 
         Error types produced:
-          ``missing-required``  – a required field or flag is absent
+          ``missing-required``  – a required field or flag is absent, or a field object
+                                  lacks its value key (``document-id`` → ``identifier``)
+          ``invalid-structure`` – wrong JSON shape: a flagged field given as a bare scalar,
+                                  a flagless field given as an object, or a non-scalar value
           ``invalid-type``      – a value does not match its declared OSCAL datatype pattern
           ``allowed-values``    – a value is not in its enumerated allowed-values set
           ``cardinality``       – an array has fewer items than min-occurs or more than max-occurs
@@ -4818,6 +4968,14 @@ class OSCAL:
                     })
 
         # ------------------------------------------------------------------
+        # A FIELD in object form: its own value lives under the JSON value key (e.g.
+        # document-id → "identifier"). A metaschema field always has a value, so the key is
+        # required; when present its value must satisfy the field's datatype.
+        # ------------------------------------------------------------------
+        if node.get("structure-type") == "field":
+            self._check_field_value(node, instance, location, identifier, errors)
+
+        # ------------------------------------------------------------------
         # Non-flag children: structure → data-type (fields) → recurse.
         # Choice groupings are flattened so their members are validated here (tagged
         # from_choice so an absent branch is not a missing-required error — that is the
@@ -4870,6 +5028,14 @@ class OSCAL:
 
             child_loc = f"{location}/{json_key}"
 
+            # A flagged field given as a bare scalar (single occurrence) is a shape error.
+            if not isinstance(child_val, (list, dict)):
+                shape_err = self._bare_scalar_for_flagged_field(
+                    child_node, child_val, location, identifier)
+                if shape_err:
+                    errors.append(shape_err)
+                    continue
+
             # Data type check for scalar fields
             if stype == "field" and isinstance(child_val, str) and child_val:
                 datatype = child_node.get("datatype")
@@ -4909,6 +5075,11 @@ class OSCAL:
                     if isinstance(item, dict):
                         self._walk_instance(item, effective, errors, f"{child_loc}[{i}]",
                                             identifier, ancestors, child_ancestors)
+                    else:
+                        shape_err = self._bare_scalar_for_flagged_field(
+                            child_node, item, f"{child_loc}[{i}]", identifier)
+                        if shape_err:
+                            errors.append(shape_err)
             elif isinstance(child_val, dict):
                 self._walk_instance(child_val, effective, errors, child_loc, identifier,
                                     ancestors, (ancestor_instances or []) + [(node_name, instance)])
@@ -4919,6 +5090,103 @@ class OSCAL:
         # ------------------------------------------------------------------
         for choice_node in (c for c in children if c.get("structure-type") == "choice"):
             self._check_choice(instance, choice_node, errors, location, identifier)
+
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _check_field_value(node: dict, instance: dict, location: str,
+                           identifier: str | None, errors: list[dict]) -> None:
+        """Validate the VALUE of a field given in JSON object form.
+
+        * ``json-value-key`` (or the metaschema default ``STRVALUE``): the key must be
+          present (``missing-required``, ``field`` = the key) and hold a scalar
+          (``invalid-structure`` otherwise); a string value is checked against the field's
+          datatype — including the empty string, which no OSCAL string type accepts.
+        * ``json-value-key-flag``: the value is carried under a single key that is not a
+          declared flag; exactly one such key must be present.
+        * A field that declares no flags has no object form at all (``invalid-structure``).
+        """
+        flag_names = {c.get("use-name") or c.get("name")
+                      for c in node.get("children") or []
+                      if isinstance(c, dict) and c.get("structure-type") == "flag"}
+        field_name = node.get("use-name") or node.get("name") or ""
+
+        if not flag_names and not node.get("json-value-key"):
+            errors.append({
+                "error-type": "invalid-structure",
+                "location":   location,
+                "identifier": identifier,
+                "field":      field_name,
+                "value":      "object",
+                "expected":   {"json": "scalar",
+                               "detail": f"'{field_name}' declares no flags; its JSON form "
+                                         f"is a plain value, not an object"},
+            })
+            return
+
+        if node.get("json-value-key-flag"):
+            value_keys = [k for k in instance if k not in flag_names]
+            if len(value_keys) != 1:
+                errors.append({
+                    "error-type": "missing-required" if not value_keys else "invalid-structure",
+                    "location":   location,
+                    "identifier": identifier,
+                    "field":      f"({node['json-value-key-flag']}-keyed value)",
+                    "value":      value_keys or None,
+                    "expected":   {"keys": 1},
+                })
+            return
+
+        value_key = _field_value_key(node)
+        if value_key not in instance:
+            errors.append({
+                "error-type": "missing-required",
+                "location":   location,
+                "identifier": identifier,
+                "field":      value_key,
+                "value":      None,
+                "expected":   {},
+            })
+            return
+
+        val = instance[value_key]
+        if isinstance(val, (dict, list)):
+            errors.append({
+                "error-type": "invalid-structure",
+                "location":   location,
+                "identifier": identifier,
+                "field":      value_key,
+                "value":      type(val).__name__,
+                "expected":   {"json": "scalar"},
+            })
+            return
+        datatype = node.get("datatype")
+        if datatype and isinstance(val, str):
+            err = _check_datatype(val, datatype, location, value_key, identifier)
+            if err:
+                errors.append(err)
+
+    @staticmethod
+    def _bare_scalar_for_flagged_field(child_node: dict, value: Any, location: str,
+                                       identifier: str | None) -> dict | None:
+        """``invalid-structure`` when a FIELD that declares flags is given as a bare scalar.
+
+        Such a field's JSON form is always an object (``{<value-key>: value, ...flags}``);
+        a bare string is a shape error (the old XML->JSON converter produced these)."""
+        if (child_node.get("structure-type") != "field"
+                or not _field_declares_flags(child_node)
+                or isinstance(value, dict)):
+            return None
+        name = child_node.get("use-name") or child_node.get("name") or ""
+        return {
+            "error-type": "invalid-structure",
+            "location":   location,
+            "identifier": identifier,
+            "field":      name,
+            "value":      value,
+            "expected":   {"json": "object",
+                           "value-key": _field_value_key(child_node)
+                           or child_node.get("json-value-key-flag")},
+        }
 
     # -------------------------------------------------------------------------
     def _check_choice(self, instance: dict, choice_node: dict,
@@ -6529,6 +6797,144 @@ class OSCAL:
         annotation, and de-duplication (first-wins by ``uuid``).
         """
         return self._collect_in_scope("action", include_imports)
+
+    # -------------------------------------------------------------------------
+    def _document_id_entries(self) -> list:
+        """Live ``metadata.document-ids`` entries (dicts only), or ``[]``. Internal."""
+        root = self._dict.get(self.model, {}) if isinstance(self._dict, dict) else {}
+        metadata = root.get("metadata", {}) if isinstance(root, dict) else {}
+        items = metadata.get("document-ids", []) if isinstance(metadata, dict) else []
+        return [it for it in items if isinstance(it, dict)] if isinstance(items, list) else []
+
+    def document_ids(self) -> list:
+        """Every ``metadata.document-ids`` entry of THIS document, as safe copies.
+
+        Entries are returned as stored, in document order: ``{"scheme": <uri>,
+        "identifier": <str>}``. ``scheme`` is optional in OSCAL, so an entry may lack it
+        (an unscoped identifier). An entry missing ``identifier`` (structurally required,
+        but tolerated on load) is still listed, so callers see exactly what the document
+        holds. Document identifiers describe this document only, so imports are never
+        consulted.
+
+        Returns:
+            list[dict]: Detached copies (possibly empty).
+        """
+        return copy.deepcopy(self._document_id_entries())
+
+    def document_id(self, scheme: Optional[str] = None) -> Optional[str]:
+        """Return the ``identifier`` of the ``metadata.document-ids`` entry for *scheme*.
+
+        Matching is an exact string comparison on ``scheme``. Pass ``None`` (the default)
+        to get the identifier of an entry that has NO ``scheme``. Entries without an
+        ``identifier`` are ignored.
+
+        OSCAL's uniqueness rule for ``document-id`` keys on the ``(scheme, identifier)``
+        PAIR, not on ``scheme`` alone, so several identifiers may legitimately share one
+        scheme. When more than one matches, the first in document order is returned and a
+        warning is logged; use :meth:`document_ids` to see them all.
+
+        Args:
+            scheme (str | None, optional): The scheme URI to look up, or ``None`` for an
+                unscoped identifier.
+
+        Returns:
+            Optional[str]: The identifier, or None when nothing matches or *scheme* is not
+                a non-empty string / None.
+        """
+        if scheme is not None and (not isinstance(scheme, str) or not scheme.strip()):
+            logger.error(f"document_id: 'scheme' must be a non-empty string or None, "
+                         f"got {scheme!r}.")
+            return None
+        matches = [it["identifier"] for it in self._document_id_entries()
+                   if it.get("scheme") == scheme
+                   and isinstance(it.get("identifier"), str) and it["identifier"] != ""]
+        if not matches:
+            return None
+        if len(matches) > 1:
+            which = f"scheme '{scheme}'" if scheme is not None else "no scheme"
+            logger.warning(f"document_id: {len(matches)} document-ids have {which}; "
+                           f"returning the first ('{matches[0]}').")
+        return matches[0]
+
+    def _document_id_index_node(self) -> dict | None:
+        """The metaschema index node for ``metadata/document-id`` of this model/version."""
+        index = self._support.get_metaschema_index(self.oscal_version, self.model)
+        root = index.get("nodes") if isinstance(index, dict) else None
+        if not isinstance(root, dict):
+            return None
+        metadata = _find_child_index(root, "metadata")
+        return _find_child_index(metadata, "document-id") if metadata else None
+
+    @if_update_successful
+    def add_document_id(self, identifier: str, scheme: Optional[str] = None) -> Optional[list]:
+        """Append a ``metadata.document-ids`` entry.
+
+        ``identifier`` is required; ``scheme`` is optional. Both are validated against
+        their datatypes AS DEFINED IN THE METASCHEMA for this document's OSCAL version
+        (``identifier`` → the field's datatype, e.g. ``string``: non-empty, no leading or
+        trailing whitespace; ``scheme`` → the flag's datatype, e.g. ``uri``). Values are
+        stored exactly as given — nothing is trimmed or repaired.
+
+        A ``scheme`` of ``None`` or ``""`` is omitted from the entry (an unscoped
+        identifier). An entry whose ``(scheme, identifier)`` pair already exists is
+        rejected: OSCAL requires that pair to be unique.
+
+        Args:
+            identifier (str, required): The document identifier.
+            scheme (str | None, optional): The identifier scheme URI.
+
+        Returns:
+            Optional[list]: A safe copy of the updated ``document-ids`` (see
+                :meth:`document_ids`), or None when rejected (bad argument, failed datatype,
+                duplicate pair, metaschema index unavailable, or content not mutable).
+        """
+        label = "add_document_id"
+        if not isinstance(identifier, str):
+            logger.error(f"{label}: 'identifier' must be a string, got {identifier!r}.")
+            return None
+        if scheme is not None and not isinstance(scheme, str):
+            logger.error(f"{label}: 'scheme' must be a string or None, got {scheme!r}.")
+            return None
+        if not self._can_mutate(label):
+            return None
+
+        node = self._document_id_index_node()
+        if node is None:
+            logger.error(f"{label}: metaschema index for {self.model} "
+                         f"{self.oscal_version} unavailable; cannot validate.")
+            return None
+
+        problems = []
+        err = _check_datatype(identifier, node.get("datatype") or "string",
+                              "", "identifier")
+        if err:
+            problems.append(err)
+        if scheme:
+            flag = next((c for c in node.get("children") or []
+                         if isinstance(c, dict) and c.get("structure-type") == "flag"
+                         and (c.get("use-name") or c.get("name")) == "scheme"), None)
+            err = _check_datatype(scheme, (flag or {}).get("datatype") or "uri",
+                                  "", "@scheme")
+            if err:
+                problems.append(err)
+        if problems:
+            for p in problems:
+                logger.error(f"{label}: {p['field']} {p['value']!r} is not a valid "
+                             f"{p['expected']['type']}.")
+            return None
+
+        entries = self._document_id_entries()
+        if any(e.get("scheme", "") == (scheme or "") and e.get("identifier") == identifier
+               for e in entries):
+            which = f"scheme '{scheme}'" if scheme else "no scheme"
+            logger.error(f"{label}: document-id '{identifier}' with {which} already exists.")
+            return None
+
+        entry = {"scheme": scheme, "identifier": identifier} if scheme else \
+            {"identifier": identifier}
+        metadata = self._dict.setdefault(self.model, {}).setdefault("metadata", {})
+        metadata.setdefault("document-ids", []).append(entry)
+        return self.document_ids()
 
     # -------------------------------------------------------------------------
     def reachable_ids(self, _seen=None) -> set:

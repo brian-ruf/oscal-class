@@ -685,7 +685,13 @@ class OSCALConverter:
             if jvk:
                 if text_val:
                     typed_val = text_val if datatype in _MARKUP_TYPES else _cast(text_val, datatype)
-                    if not result:  # No flags — collapse to plain scalar per OSCAL JSON convention
+                    # Collapse to a plain scalar only when the field DEFINES no flags. A field
+                    # that declares flags (document-id, telephone-number, hash, ...) is always
+                    # a {json-value-key: value} object in OSCAL JSON, even when none of its
+                    # flags is present on this instance.
+                    declares_flags = any(c and c.get("structure-type") == "flag"
+                                         for c in node.get("children") or [])
+                    if not result and not declares_flags:
                         return typed_val
                     result[jvk] = typed_val
             elif jvkf:
@@ -698,6 +704,12 @@ class OSCALConverter:
                     # Simple field with no flags: return plain scalar
                     return text_val if datatype in _MARKUP_TYPES else _cast(text_val, datatype)
                 result["STRVALUE"] = text_val if datatype in _MARKUP_TYPES else _cast(text_val, datatype)
+
+            # An EMPTY flagless field (<title></title>, <description><p/></description>) is
+            # still a scalar in JSON: emit "" rather than an empty object {}.
+            if not result and not any(c and c.get("structure-type") == "flag"
+                                      for c in node.get("children") or []):
+                return text_val
 
         # 3. Children: recurse into child elements
         self._xml_children(element, node, result)
