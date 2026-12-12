@@ -38,7 +38,7 @@ library will let you do with a document:
 
 | Phase | `validation_status` key | Error type | Tier |
 |---|---|---|---|
-| Structure | `structure` | `missing-required` | **Minimal** (structural) |
+| Structure | `structure` | `missing-required`, `invalid-structure` | **Minimal** (structural) |
 | Cardinality | `cardinality` | `cardinality` | **Minimal** (structural) |
 | Choice | `choice` | `choice` | **Minimal** (structural) |
 | Data types | `data-types` | `invalid-type` | **Valid / L2** (value-quality) |
@@ -163,11 +163,19 @@ more than one record is a duplicate (the basis for future uniqueness checking).
 
 | Error type | Phase | Tier | Blocks trees / imports? | Rationale |
 |---|---|---|---|---|
-| `missing-required` | structure | Minimal | **Yes** | A required field/flag/branch is absent — structurally incomplete. |
+| `missing-required` | structure | Minimal | **Yes** | A required field/flag/branch is absent — structurally incomplete. Includes a field object missing its value key (a metaschema field always has a value: `document-id` without `identifier`, `telephone-number` without `number`). |
+| `invalid-structure` | structure | Minimal | **Yes** | Wrong JSON shape: a field that declares flags given as a bare scalar (it is always `{<value-key>: …}`), a flagless field given as an object, or a non-scalar where a value belongs. |
 | `cardinality` | cardinality | Minimal | **Yes** | An array is outside its min/max bounds — structural. |
 | `choice` | choice | Minimal | **Yes** | A required choice is unselected, or mutually-exclusive branches both present — ambiguous structure. |
 | `invalid-type` | data-types | Valid / L2 | No | A leaf value fails its datatype pattern (e.g. malformed date/token); structure/graph intact (URIs are auto-repaired during the walk). |
 | `allowed-values` | allowed-values | Valid / L2 (native) · L3 (scoped) | No | A value falls outside an enumeration; advisory for interoperability, often `allow-other`. Native (self/own-flag) constraints are checked at L2; ancestor/cross-path-scoped ones are deferred to L3 (`validate_full`), which is what eliminated the nested false positives. |
+
+| `unresolved-reference` | references | Phase 3 | No | An `index-has-key` reference (each value, when the key-field is multi-valued) is not in its index — including an index with no entries. |
+| `duplicate-key` | references | Phase 3 | No | An `is-unique` key repeats within its scope. Composite keys treat an absent **optional** part as `""`, so e.g. two `document-id`s with no `scheme` and the same `identifier` collide. |
+| `unevaluable-key` | references | Phase 3 | No | A handled rule could not form a key from this item (a required part missing, several values, or a non-scalar). Handled rules never skip an item silently; a rule that cannot run at all logs an application warning instead. Non-string key data is compared as a string, with a warning. |
+
+The `references` rows form a separate dimension: they report on
+`validation_status['references']` and `reference_findings`, never on `is_valid`.
 
 The "blocks?" column **is** the structural-vs-value-quality split — the same one that
 powers import gating.
@@ -181,7 +189,9 @@ the complement of the non-blocking allow-list:
 
 ```python
 from oscal.oscal_content import IMPORT_NONBLOCKING_ERROR_TYPES
-# frozenset({"allowed-values", "invalid-type"})  — the value-quality (full-tier) types
+# frozenset({"allowed-values", "invalid-type", "matches", "has-cardinality",
+#            "constraint-violation", "unresolved-reference", "duplicate-key",
+#            "unevaluable-key"})  — value-quality + references types
 ```
 
 Inspect what, if anything, is holding resolution back:
