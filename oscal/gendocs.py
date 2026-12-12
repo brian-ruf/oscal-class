@@ -18,6 +18,7 @@ a CI/CD job that runs this script once per mode:
 from __future__ import annotations
 
 import argparse
+import ast
 import dataclasses
 import html
 import importlib
@@ -60,8 +61,83 @@ def find_pyproject(package_dir: str) -> Optional[Path]:
     return None
 
 
+def _read_version_literal(path: Path, attr: str = "__version__") -> Optional[str]:
+    """Return the string literal assigned to ``attr`` at module level in ``path``.
+
+    Parses the file with :mod:`ast` (never imports it), mirroring how setuptools'
+    ``dynamic = {attr = ...}`` reads a literal without importing the package.
+
+    Args:
+        path (Path, required): The Python source file to inspect.
+        attr (str, optional): The module-level name to look up. Defaults to ``__version__``.
+
+    Returns:
+        Optional[str]: The assigned string, or None if the file is missing, unparseable,
+            or does not assign a plain string literal to ``attr``.
+    """
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if any(isinstance(t, ast.Name) and t.id == attr for t in targets):
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                return value.value
+    return None
+
+
+def _resolve_dynamic_version(pyproject: Path, package_dir: str,
+                             toml_data: Optional[dict] = None) -> Optional[str]:
+    """Resolve a ``dynamic = ["version"]`` project version without importing the package.
+
+    Tries, in order: the ``[tool.setuptools.dynamic] version = {attr = "pkg.mod.NAME"}``
+    target (relative to the pyproject directory, flat or ``src/`` layout), then the
+    conventional ``<package_dir>/_version.py`` and ``<package_dir>/__init__.py``.
+
+    Args:
+        pyproject (Path, required): The project's pyproject.toml.
+        package_dir (str, required): The library package directory being documented.
+        toml_data (dict, optional): Already-parsed pyproject content, if available.
+
+    Returns:
+        Optional[str]: The version string, or None if it cannot be determined.
+    """
+    candidates: List[Tuple[Path, str]] = []
+    attr_spec = None
+    if toml_data is not None:
+        dyn = toml_data.get("tool", {}).get("setuptools", {}).get("dynamic", {})
+        version_spec = dyn.get("version")
+        if isinstance(version_spec, dict):
+            attr_spec = version_spec.get("attr")
+    if isinstance(attr_spec, str) and "." in attr_spec:
+        module_path, _, attr = attr_spec.rpartition(".")
+        rel = Path(*module_path.split("."))
+        for root in (pyproject.parent, pyproject.parent / "src"):
+            candidates.append((root / rel.with_suffix(".py"), attr))
+            candidates.append((root / rel / "__init__.py", attr))
+    pkg = Path(package_dir)
+    candidates.append((pkg / "_version.py", "__version__"))
+    candidates.append((pkg / "__init__.py", "__version__"))
+
+    for path, attr in candidates:
+        if path.is_file():
+            found = _read_version_literal(path, attr)
+            if found:
+                return found
+    return None
+
+
 def read_project_metadata(package_dir: str) -> Tuple[Optional[str], Optional[str]]:
     """Read the project name and version from the nearest pyproject.toml.
+
+    A ``dynamic`` version (e.g. setuptools ``attr = "pkg._version.__version__"``) is
+    resolved by reading the literal from source, without importing the package.
 
     Args:
         package_dir (str, required): The library package directory being documented.
@@ -79,7 +155,10 @@ def read_project_metadata(package_dir: str) -> Tuple[Optional[str], Optional[str
             with pyproject.open("rb") as fh:
                 data = _toml.load(fh)
             project = data.get("project", {})
-            return project.get("name"), project.get("version")
+            version = project.get("version")
+            if not version:
+                version = _resolve_dynamic_version(pyproject, package_dir, data)
+            return project.get("name"), version
 
         # Minimal fallback: scan the [project] table for name/version.
         name = version = None
@@ -98,6 +177,8 @@ def read_project_metadata(package_dir: str) -> Tuple[Optional[str], Optional[str
                 name = value
             elif key == "version":
                 version = value
+        if not version:
+            version = _resolve_dynamic_version(pyproject, package_dir)
         return name, version
     except Exception as e:
         print(f"Warning: Could not read project metadata from {pyproject}: {e}")
@@ -359,6 +440,8 @@ def render_llm_html(data: dict) -> str:
     out.append('<meta name="robots" content="index,follow">')
     out.append('<meta name="generator" content="oscal.gendocs">')
     out.append('<meta name="doc-format" content="llm">')
+    if version:
+        out.append(f'<meta name="package-version" content="{_esc(version)}">')
     out.append(f"<style>{_LLM_STYLE}</style></head><body>")
 
     # Header / provenance
@@ -533,6 +616,8 @@ def render_human_html(data: dict) -> str:
     out.append(f"<title>{_esc(title)} API reference</title>")
     out.append('<meta name="generator" content="oscal.gendocs">')
     out.append('<meta name="doc-format" content="human">')
+    if version:
+        out.append(f'<meta name="package-version" content="{_esc(version)}">')
     out.append(f"<style>{_HUMAN_STYLE}</style></head><body>")
     out.append('<div class="layout">')
 
