@@ -99,11 +99,17 @@ class TestFieldShape:
 class TestEmptyFlaglessElementConversion:
 
     def test_ssp_template_empty_description_is_string(self):
-        # The SSP template carries <description><p></p></description> and <title></title>.
+        # The SSP template carries <description><p></p></description>.
         ssp = SSP.new("Empty Elements")
         sc = ssp._dict["system-security-plan"]["system-characteristics"]
         assert sc["description"] == ""
-        assert sc["system-information"]["information-types"][0]["title"] == ""
+
+    def test_ssp_template_information_type_title_placeholder(self):
+        # An empty markup-line title is invalid (NIST: ^[^\n]+$), so the template carries
+        # the same "[not-specified]" placeholder it uses elsewhere.
+        ssp = SSP.new("Placeholder")
+        info = ssp._dict["system-security-plan"]["system-characteristics"]["system-information"]
+        assert info["information-types"][0]["title"] == "[not-specified]"
 
     @pytest.mark.parametrize("model", ["Catalog", "Profile", "SSP", "ComponentDefinition",
                                        "AssessmentPlan", "AssessmentResults", "POAM",

@@ -23,7 +23,7 @@ EXPECTED_TYPES = [
     "date-time-with-timezone",
     "day-time-duration",
     "decimal",
-    "email-adress",
+    "email-address",
     "hostname",
     "integer",
     "ipv4-address",
@@ -66,12 +66,9 @@ class TestOscalDatatypesDict:
         # xml-patterns may use XML Schema regex syntax such as \p{L} (Unicode
         # letter property) which Python's re module does not support.  Skip
         # those patterns and only verify the remaining ones.
-        # The 'email-adress' pattern also has a known bad char range bug
-        # (same double-escape issue as the json-pattern).
-        known_broken = {"email-adress"}
         for type_name, definition in OSCAL_DATATYPES.items():
             pattern = definition["xml-pattern"]
-            if not pattern or r"\p{" in pattern or type_name in known_broken:
+            if not pattern or r"\p{" in pattern:
                 continue
             try:
                 re.compile(pattern)
@@ -81,14 +78,9 @@ class TestOscalDatatypesDict:
                 )
 
     def test_json_patterns_compile(self):
-        # Known issue: the 'email-adress' json-pattern contains an invalid
-        # character range caused by double-escaped hex sequences that do not
-        # translate correctly in Python regex.  Exclude it here; see
-        # test_email_json_pattern_has_known_bug for documentation.
-        known_broken = {"email-adress"}
         for type_name, definition in OSCAL_DATATYPES.items():
             pattern = definition["json-pattern"]
-            if not pattern or type_name in known_broken:
+            if not pattern:
                 continue
             try:
                 re.compile(pattern)
@@ -97,13 +89,31 @@ class TestOscalDatatypesDict:
                     f"Type '{type_name}' json-pattern failed to compile: {e}"
                 )
 
-    def test_email_json_pattern_has_known_bug(self):
-        # The email-adress json-pattern uses double-escaped hex sequences
-        # (e.g. \\x0e) that produce an invalid character range (e-\\) when
-        # interpreted by Python's re module.  This test documents the bug.
-        pattern = OSCAL_DATATYPES["email-adress"]["json-pattern"]
-        with pytest.raises(re.error):
-            re.compile(pattern)
+    def test_misspelled_email_key_gone(self):
+        # The index names the datatype 'email-address'; the old 'email-adress' key meant
+        # email values were never checked at all.
+        assert "email-adress" not in OSCAL_DATATYPES
+
+    @pytest.mark.parametrize("value", ["a@b", "first.last@example.gov", "x y@z"])
+    def test_email_json_pattern_accepts(self, value):
+        # NIST JSON schema: StringDatatype AND ^.+@.+$ (deliberately loose)
+        assert re.fullmatch(OSCAL_DATATYPES["email-address"]["json-pattern"], value)
+
+    @pytest.mark.parametrize("value", ["", "no-at-sign", "@b", "a@", " a@b", "a@b "])
+    def test_email_json_pattern_rejects(self, value):
+        assert not re.fullmatch(OSCAL_DATATYPES["email-address"]["json-pattern"], value)
+
+    @pytest.mark.parametrize("value", ["Title", " x ", "**bold** line"])
+    def test_markup_line_accepts_single_line(self, value):
+        assert re.fullmatch(OSCAL_DATATYPES["markup-line"]["json-pattern"], value)
+
+    @pytest.mark.parametrize("value", ["", "two\nlines", "\n"])
+    def test_markup_line_rejects_empty_or_multiline(self, value):
+        # NIST JSON schema MarkupLineDatatype: ^[^\n]+$
+        assert not re.fullmatch(OSCAL_DATATYPES["markup-line"]["json-pattern"], value)
+
+    def test_markup_multiline_has_no_pattern(self):
+        assert OSCAL_DATATYPES["markup-multiline"]["json-pattern"] == ""
 
     def test_uuid_pattern_matches_valid_uuid(self):
         pattern = OSCAL_DATATYPES["uuid"]["json-pattern"]

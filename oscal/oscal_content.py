@@ -226,37 +226,95 @@ class VersionSupport(Enum):
     UNSUPPORTED   = "unsupported"
 
 
-def _check_datatype(value: str, datatype: str, location: str, field: str,
-                    identifier: str | None = None) -> dict | None:
-    """Validate a string *value* against an OSCAL *datatype* pattern.
+_CHECK_WARNED: set = set()   # keys of "check cannot run" warnings already logged
 
-    Returns a structured error dict when the value fails the pattern, or ``None``
-    when the value is acceptable (including when no applicable pattern is defined).
-    Patterns that fail to compile are silently skipped. ``identifier`` is the id/uuid
-    of the nearest enclosing identifiable object (see :meth:`OSCAL._walk_instance`).
+
+def _warn_check_once(key: tuple, message: str) -> None:
+    """Application warning, once per *key*: a validation check cannot do its job."""
+    if key not in _CHECK_WARNED:
+        _CHECK_WARNED.add(key)
+        logger.warning(message)
+
+
+def _json_type_name(value: Any) -> str:
+    """The JSON type name of a Python value (bool before int: bool subclasses int)."""
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if value is None:
+        return "null"
+    return "array" if isinstance(value, list) else "object"
+
+
+def _check_datatype(value: Any, datatype: str, location: str, field: str,
+                    identifier: str | None = None) -> dict | None:
+    """Validate a scalar *value* against an OSCAL *datatype*, as the NIST JSON schema does.
+
+    Two checks, both producing ``invalid-type``:
+
+    * **JSON type** from the datatype's ``base-type`` — ``string`` types need a JSON string,
+      ``integer`` an integer (``non-negative-integer`` >= 0, ``positive-integer`` >= 1),
+      ``number`` an integer or float, ``boolean`` a boolean.
+    * **pattern** — a string value must fully match the ``json-pattern``. The empty string
+      is checked like any other value (no OSCAL pattern accepts it); a type without a
+      pattern (``markup-multiline``, ``uri-reference``'s format-only) accepts any string.
+
+    Returns the error dict, or ``None`` when the value is acceptable. A datatype that is
+    unknown, or whose pattern does not compile, cannot be checked: that is logged as an
+    application warning (once per datatype) rather than skipped silently.
+    ``identifier`` is the id/uuid of the nearest enclosing identifiable object.
     """
     type_info = OSCAL_DATATYPES.get(datatype)
     if not type_info:
+        _warn_check_once(("datatype-unknown", datatype),
+                         f"Datatype '{datatype}' is not a known OSCAL datatype; "
+                         f"values of this type are not checked.")
         return None
+
+    def _err(expected_extra: dict) -> dict:
+        return {
+            "error-type": "invalid-type",
+            "location":   location,
+            "identifier": identifier,
+            "field":      field,
+            "value":      value,
+            "expected": {
+                "type":        datatype,
+                **expected_extra,
+                "description": type_info.get("documentation", ""),
+            },
+        }
+
+    base = type_info.get("base-type", "string")
+    actual = _json_type_name(value)
+    accepted = {"string": {"string"}, "integer": {"integer"},
+                "number": {"integer", "number"}, "boolean": {"boolean"}}.get(base, {base})
+    if actual not in accepted:
+        return _err({"json-type": base, "actual-json-type": actual})
+
+    if base == "integer":
+        minimum = {"non-negative-integer": 0, "positive-integer": 1}.get(datatype)
+        if minimum is not None and value < minimum:
+            return _err({"json-type": base, "minimum": minimum})
+        return None
+    if base != "string":
+        return None   # number / boolean: the JSON type is the whole check
+
     pattern = type_info.get("json-pattern", "")
     if not pattern:
         return None
     try:
         if re.fullmatch(pattern, value) is None:
-            return {
-                "error-type": "invalid-type",
-                "location":   location,
-                "identifier": identifier,
-                "field":      field,
-                "value":      value,
-                "expected": {
-                    "type":        datatype,
-                    "pattern":     pattern,
-                    "description": type_info.get("documentation", ""),
-                },
-            }
-    except re.error:
-        pass
+            return _err({"pattern": pattern})
+    except re.error as exc:
+        _warn_check_once(("datatype-pattern", datatype),
+                         f"Datatype '{datatype}' json-pattern does not compile ({exc}); "
+                         f"values of this type are not checked.")
     return None
 
 
@@ -584,39 +642,45 @@ def _self_gate_ok(gate: list, instance: dict) -> bool:
 def _matches_resolve_value(spec: dict, instance: dict, value_key: str):
     """Resolve the scalar value a ``matches`` check applies to, per its ``match-spec``.
 
-    Returns the string value, or ``None`` when the target does not apply here (gate not
-    met, flag/field absent, or a non-scalar). Only the self/own-flag L2 shapes are handled
+    Returns the scalar value (any JSON scalar, including ``""``), or ``None`` when the target
+    does not apply here (gate not met, flag/field absent, or a non-scalar — whose shape is
+    reported by the structural walk). Only the self/own-flag L2 shapes are handled
     (child-path ``matches`` targets are deferred to L3).
     """
+    def _scalar(v):
+        return None if isinstance(v, (dict, list)) else v
+
     if not isinstance(instance, dict) and spec.get("kind") == "self":
-        # a bare-string field value with no flags
-        return instance if isinstance(instance, str) else None
+        # a bare scalar field value with no flags
+        return _scalar(instance)
     if not isinstance(instance, dict):
         return None
     kind = spec.get("kind")
     if not _self_gate_ok(spec.get("gate", []), instance):
         return None
     if kind == "flag":
-        val = instance.get(spec.get("flag"))
-        return val if isinstance(val, str) else None
+        return _scalar(instance.get(spec.get("flag")))
     if kind == "self":
-        val = instance.get(value_key) if value_key else None
-        return val if isinstance(val, str) else None
+        return _scalar(instance.get(value_key)) if value_key else None
     return None
 
 
-def _apply_matches(value: str, regex: str | None, datatype: str | None,
+def _apply_matches(value: Any, regex: str | None, datatype: str | None,
                    location: str, field: str, identifier: str | None) -> dict | None:
     """Apply a ``matches`` regex and/or datatype to *value*; return an error dict or None.
 
-    The regex must match the whole value (Metaschema ``matches`` is anchored); the datatype
-    reuses the shared OSCAL datatype patterns via :func:`_check_datatype`.
+    The regex must match the whole value (Metaschema ``matches`` is anchored) and is applied
+    to the value's lexical form (``true``/``false`` for booleans, ``str()`` otherwise); the
+    datatype reuses the shared OSCAL datatype check via :func:`_check_datatype`. The empty
+    string is evaluated like any other value. An uncompilable regex is logged as an
+    application warning (the rule cannot run), not skipped silently.
     """
-    if not isinstance(value, str) or value == "":
+    if value is None or isinstance(value, (dict, list)):
         return None
     if regex:
+        lexical = ("true" if value else "false") if isinstance(value, bool) else str(value)
         try:
-            if re.fullmatch(regex, value) is None:
+            if re.fullmatch(regex, lexical) is None:
                 return {
                     "error-type": "matches",
                     "location":   location,
@@ -625,8 +689,11 @@ def _apply_matches(value: str, regex: str | None, datatype: str | None,
                     "value":      value,
                     "expected":   {"regex": regex},
                 }
-        except re.error:
-            pass  # an uncompilable metaschema regex is skipped, not a document error
+        except re.error as exc:
+            # not a document error, but the rule cannot do its job: say so
+            _warn_check_once(("matches-regex", regex),
+                             f"matches regex {regex!r} does not compile ({exc}); "
+                             f"values it governs are not checked against it.")
     if datatype:
         err = _check_datatype(value, datatype, location, field, identifier)
         if err:
@@ -4405,7 +4472,7 @@ class OSCAL:
         string value of a scalar field. Only constraints carrying a ``match-spec`` (promoted
         to L2 by the classifier) are checked; others stay deferred to L3.
         """
-        value_key = node.get("json-value-key")
+        value_key = _field_value_key(node)   # json-value-key, or the STRVALUE default
         for con in node.get("constraints", []) or []:
             if con.get("type") != "matches":
                 continue
@@ -4488,8 +4555,8 @@ class OSCAL:
                 if not _target_filters_met(filters, child):
                     continue
                 val = child.get(leaf_key)
-                if not isinstance(val, str) or not val:
-                    continue
+                if val is None or isinstance(val, (dict, list)):
+                    continue   # absent: n/a; non-scalar: reported by the structural walk
                 err = _apply_matches(val, regex, datatype,
                                      f"{location}/{json_key}[{i}]",
                                      f"@{leaf_key}", identifier)
@@ -4827,9 +4894,12 @@ class OSCAL:
         Error types produced:
           ``missing-required``  – a required field or flag is absent, or a field object
                                   lacks its value key (``document-id`` → ``identifier``)
-          ``invalid-structure`` – wrong JSON shape: a flagged field given as a bare scalar,
-                                  a flagless field given as an object, or a non-scalar value
-          ``invalid-type``      – a value does not match its declared OSCAL datatype pattern
+          ``invalid-structure`` – wrong JSON shape: an assembly or flagged field given as a
+                                  bare scalar, a flagless field given as an object, or a
+                                  flag / plain-value list item given as an object or array
+          ``invalid-type``      – a value fails its declared OSCAL datatype: JSON type (from
+                                  the base type) or pattern. Every scalar is checked — flags,
+                                  field values, each plain-value list item — including ""
           ``allowed-values``    – a value is not in its enumerated allowed-values set
           ``cardinality``       – an array has fewer items than min-occurs or more than max-occurs
           ``choice``            – a choice has more than one member present (mutually exclusive), or none where one is required
@@ -4920,19 +4990,31 @@ class OSCAL:
             elif flag_name == "id":
                 self._record_identifier(self._id_index, flag_val, location)
 
-            # Data type check
-            datatype = flag_node.get("datatype")
-            if datatype and isinstance(flag_val, str) and flag_val:
+            # A flag is always a scalar.
+            if isinstance(flag_val, (dict, list)):
+                errors.append({
+                    "error-type": "invalid-structure",
+                    "location":   location,
+                    "identifier": identifier,
+                    "field":      f"@{flag_name}",
+                    "value":      _json_type_name(flag_val),
+                    "expected":   {"json": "scalar"},
+                })
+                continue
+
+            # Data type check (metaschema default as-type is string). The empty string is
+            # checked like any other value.
+            datatype = flag_node.get("datatype") or "string"
+            if isinstance(flag_val, str) and datatype in ("uri", "uri-reference"):
                 # Defensively repair a non-conformant URI (e.g. backslashes/spaces) in place
                 # so the content becomes valid rather than merely flagged.
-                if datatype in ("uri", "uri-reference"):
-                    fixed = normalize_uri_reference(flag_val)
-                    if fixed != flag_val:
-                        logger.warning(f"Repaired non-conformant {datatype} @{flag_name} at {location}: {flag_val!r} -> {fixed!r}")
-                        instance[flag_name] = flag_val = fixed
-                err = _check_datatype(flag_val, datatype, location, f"@{flag_name}", identifier)
-                if err:
-                    errors.append(err)
+                fixed = normalize_uri_reference(flag_val)
+                if fixed != flag_val:
+                    logger.warning(f"Repaired non-conformant {datatype} @{flag_name} at {location}: {flag_val!r} -> {fixed!r}")
+                    instance[flag_name] = flag_val = fixed
+            err = _check_datatype(flag_val, datatype, location, f"@{flag_name}", identifier)
+            if err:
+                errors.append(err)
 
             # Allowed-values check (L2 only), UNION semantics.
             # A flag may be governed by several allowed-values constraints (a general set
@@ -5028,30 +5110,17 @@ class OSCAL:
 
             child_loc = f"{location}/{json_key}"
 
-            # A flagged field given as a bare scalar (single occurrence) is a shape error.
+            # A single scalar: a shape error for an assembly or a flagged field, otherwise
+            # a plain field value checked against its datatype.
             if not isinstance(child_val, (list, dict)):
                 shape_err = self._bare_scalar_for_flagged_field(
-                    child_node, child_val, location, identifier)
+                    effective, child_val, location, identifier)
                 if shape_err:
                     errors.append(shape_err)
-                    continue
-
-            # Data type check for scalar fields
-            if stype == "field" and isinstance(child_val, str) and child_val:
-                datatype = child_node.get("datatype")
-                if datatype:
-                    # Defensively repair a non-conformant URI value in place (see flags above).
-                    if datatype in ("uri", "uri-reference"):
-                        fixed = normalize_uri_reference(child_val)
-                        if fixed != child_val:
-                            logger.warning(f"Repaired non-conformant {datatype} {child_name} at {location}: {child_val!r} -> {fixed!r}")
-                            instance[json_key] = child_val = fixed
-                    err = _check_datatype(child_val, datatype, location, child_name, identifier)
-                    if err:
-                        errors.append(err)
-                # Node-level matches on a bare-string field (no flags -> not recursed into).
-                self._eval_node_matches(child_node, child_val, child_loc, child_name,
-                                        identifier, errors)
+                else:
+                    self._check_plain_field_value(effective, instance, json_key, location,
+                                                  child_loc, child_name, identifier, errors)
+                continue
 
             # Recurse into assemblies and grouped fields
             if isinstance(child_val, list):
@@ -5076,10 +5145,16 @@ class OSCAL:
                         self._walk_instance(item, effective, errors, f"{child_loc}[{i}]",
                                             identifier, ancestors, child_ancestors)
                     else:
+                        item_loc = f"{child_loc}[{i}]"
                         shape_err = self._bare_scalar_for_flagged_field(
-                            child_node, item, f"{child_loc}[{i}]", identifier)
+                            effective, item, item_loc, identifier)
                         if shape_err:
                             errors.append(shape_err)
+                        else:
+                            # an item of a plain-value list (party-uuids, addr-lines, ...)
+                            self._check_plain_field_value(effective, child_val, i, item_loc,
+                                                          item_loc, child_name, identifier,
+                                                          errors)
             elif isinstance(child_val, dict):
                 self._walk_instance(child_val, effective, errors, child_loc, identifier,
                                     ancestors, (ancestor_instances or []) + [(node_name, instance)])
@@ -5159,34 +5234,66 @@ class OSCAL:
                 "expected":   {"json": "scalar"},
             })
             return
-        datatype = node.get("datatype")
-        if datatype and isinstance(val, str):
-            err = _check_datatype(val, datatype, location, value_key, identifier)
-            if err:
-                errors.append(err)
+        err = _check_datatype(val, node.get("datatype") or "string", location, value_key,
+                              identifier)
+        if err:
+            errors.append(err)
 
     @staticmethod
     def _bare_scalar_for_flagged_field(child_node: dict, value: Any, location: str,
                                        identifier: str | None) -> dict | None:
-        """``invalid-structure`` when a FIELD that declares flags is given as a bare scalar.
+        """``invalid-structure`` when an object-form item is given as a non-object.
 
-        Such a field's JSON form is always an object (``{<value-key>: value, ...flags}``);
-        a bare string is a shape error (the old XML->JSON converter produced these)."""
-        if (child_node.get("structure-type") != "field"
-                or not _field_declares_flags(child_node)
-                or isinstance(value, dict)):
+        An ASSEMBLY, or a FIELD that declares flags, is always a JSON object (a flagged
+        field is ``{<value-key>: value, ...flags}``); a bare scalar — or a nested array —
+        in its place is a shape error (the old XML->JSON converter produced bare strings).
+        A flagless field (a plain value) given as a nested array is also a shape error."""
+        stype = child_node.get("structure-type")
+        if isinstance(value, dict):
+            return None
+        object_form = stype == "assembly" or (stype == "field"
+                                              and _field_declares_flags(child_node))
+        if not object_form and not isinstance(value, list):
             return None
         name = child_node.get("use-name") or child_node.get("name") or ""
+        if object_form:
+            expected = {"json": "object"}
+            if stype == "field":
+                expected["value-key"] = (_field_value_key(child_node)
+                                         or child_node.get("json-value-key-flag"))
+        else:
+            expected = {"json": "scalar"}
         return {
             "error-type": "invalid-structure",
             "location":   location,
             "identifier": identifier,
             "field":      name,
-            "value":      value,
-            "expected":   {"json": "object",
-                           "value-key": _field_value_key(child_node)
-                           or child_node.get("json-value-key-flag")},
+            "value":      value if not isinstance(value, list) else "array",
+            "expected":   expected,
         }
+
+    def _check_plain_field_value(self, node: dict, container: Any, key: Any, location: str,
+                                 value_loc: str, field_name: str, identifier: str | None,
+                                 errors: list[dict]) -> None:
+        """Check one plain (flagless) field value held at ``container[key]``.
+
+        Used for a single value (``version``, ``title``) and for each item of a plain-value
+        list (``party-uuids``, ``addr-lines``, ``email-addresses``): the value is checked
+        against the field's datatype (metaschema default ``string``) — its JSON type, and its
+        pattern including for the empty string — and against node-level ``matches``. A
+        non-conformant URI is repaired in place first, as for flags.
+        """
+        value = container[key]
+        datatype = node.get("datatype") or "string"
+        if isinstance(value, str) and datatype in ("uri", "uri-reference"):
+            fixed = normalize_uri_reference(value)
+            if fixed != value:
+                logger.warning(f"Repaired non-conformant {datatype} {field_name} at {value_loc}: {value!r} -> {fixed!r}")
+                container[key] = value = fixed
+        err = _check_datatype(value, datatype, location, field_name, identifier)
+        if err:
+            errors.append(err)
+        self._eval_node_matches(node, value, value_loc, field_name, identifier, errors)
 
     # -------------------------------------------------------------------------
     def _check_choice(self, instance: dict, choice_node: dict,

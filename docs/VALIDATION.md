@@ -141,7 +141,7 @@ shares the same core keys:
 
 Plus **error-type-specific detail**:
 
-- `expected` — for `invalid-type` (`{type, pattern, description}`), `allowed-values`
+- `expected` — for `invalid-type` (`{type, pattern, description}`, or `{type, json-type, actual-json-type, description}` for a JSON-type mismatch, `{type, json-type, minimum, description}` for an integer below its minimum), `allowed-values`
   (`{one-of: [{enum, description}, …]}`), and `choice`
   (`{select-one-of: [...]}` or `{mutually-exclusive: [...]}`).
 - `min` / `max` — for `cardinality` (the allowed bounds; `max` is `None` when unbounded).
@@ -164,10 +164,10 @@ more than one record is a duplicate (the basis for future uniqueness checking).
 | Error type | Phase | Tier | Blocks trees / imports? | Rationale |
 |---|---|---|---|---|
 | `missing-required` | structure | Minimal | **Yes** | A required field/flag/branch is absent — structurally incomplete. Includes a field object missing its value key (a metaschema field always has a value: `document-id` without `identifier`, `telephone-number` without `number`). |
-| `invalid-structure` | structure | Minimal | **Yes** | Wrong JSON shape: a field that declares flags given as a bare scalar (it is always `{<value-key>: …}`), a flagless field given as an object, or a non-scalar where a value belongs. |
+| `invalid-structure` | structure | Minimal | **Yes** | Wrong JSON shape: an assembly, or a field that declares flags, given as a bare scalar (it is always an object — a flagged field is `{<value-key>: …}`); a flagless field given as an object; a flag, or a plain-value list item, given as an object or array. |
 | `cardinality` | cardinality | Minimal | **Yes** | An array is outside its min/max bounds — structural. |
 | `choice` | choice | Minimal | **Yes** | A required choice is unselected, or mutually-exclusive branches both present — ambiguous structure. |
-| `invalid-type` | data-types | Valid / L2 | No | A leaf value fails its datatype pattern (e.g. malformed date/token); structure/graph intact (URIs are auto-repaired during the walk). |
+| `invalid-type` | data-types | Valid / L2 | No | A leaf value fails its datatype, as the NIST JSON schema defines it: the JSON type from the base type (string / integer / number / boolean; `non-negative-integer` >= 0, `positive-integer` >= 1) and, for strings, the pattern (e.g. malformed date/token). Every scalar is checked — flags, single field values, each item of a plain-value list (`party-uuids`, `email-addresses`, `addr-lines`…) — and the empty string is checked like any other value (no OSCAL string type accepts it; `markup-line` is `^[^\n]+$`; only `markup-multiline` accepts `""`). Structure/graph intact (URIs are auto-repaired during the walk). A datatype that is unknown or whose pattern does not compile logs an application warning instead of passing silently. |
 | `allowed-values` | allowed-values | Valid / L2 (native) · L3 (scoped) | No | A value falls outside an enumeration; advisory for interoperability, often `allow-other`. Native (self/own-flag) constraints are checked at L2; ancestor/cross-path-scoped ones are deferred to L3 (`validate_full`), which is what eliminated the nested false positives. |
 
 | `unresolved-reference` | references | Phase 3 | No | An `index-has-key` reference (each value, when the key-field is multi-valued) is not in its index — including an index with no entries. |

@@ -196,10 +196,10 @@ OSCAL_DATATYPES = {
         "remarks": "A real number expressed using a whole and optional fractional part separated by a period.",
         "links": []
     },
-    "email-adress": {
+    "email-address": {
         "base-type": "string",
-        "xml-pattern": r"(?:[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*|\"(?:[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x21\\x23-\\x5b\\x5d-\\x7f]|\\\\[\\x01-\\x09\\x0b\\x0c\\x0e-\\x7f])*\")@(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?|\\[(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?|[a-z0-9-]*[a-z0-9]:(?:[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x21-\\x5a\\x53-\\x7f]|\\\\[\\x01-\\x09\\x0b\\x0c\\x0e-\\x7f])+)\\])",
-        "json-pattern": r"^(?:[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*|\"(?:[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x21\\x23-\\x5b\\x5d-\\x7f]|\\\\[\\x01-\\x09\\x0b\\x0c\\x0e-\\x7f])*\")@(?:(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?|\\[(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?|[a-z0-9-]*[a-z0-9]:(?:[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f\\x21-\\x5a\\x53-\\x7f]|\\\\[\\x01-\\x09\\x0b\\x0c\\x0e-\\x7f])+)\\])$",
+        "xml-pattern": r".+@.+",  # metaschema-datatypes.xsd (restriction of StringDatatype)
+        "json-pattern": r"^(?=\S(.*\S)?$).+@.+$",  # NIST JSON schema: StringDatatype AND ^.+@.+$
         "recommended-pattern": r".+@.+",
         "documentation": "An email address string formatted according to RFC6531.",
         "remarks": "This is a basic pattern for email validation. More complex validation should be done at runtime.",
@@ -380,7 +380,7 @@ OSCAL_DATATYPES = {
     "markup-line": {
         "base-type": "string",
         "xml-pattern": r"",
-        "json-pattern": r"",
+        "json-pattern": r"^[^\n]+$",  # NIST JSON schema MarkupLineDatatype: one non-empty line
         "recommended-pattern": r"",
         "documentation": "Structured prose text is designed to map cleanly to equivalent subsets of HTML and Markdown. \n\nThe markup-line type is a string that contains a single line of text. The text may contain markup, but it is not required to do so.",
         "remarks": "",
